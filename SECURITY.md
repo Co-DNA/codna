@@ -98,13 +98,15 @@ it. A page therefore draws:
   file", "this is a link to another page"): the app acts on them, so they are taken off what arrives
   and written again by the renderer.
 
-The API does not rest on that. A browser's form can send only three kinds of body
-(`application/x-www-form-urlencoded`, `multipart/form-data`, `text/plain`) and cannot send an
-`Authorization` header, so every route that changes something refuses those three from a caller with
-no `Authorization` header: only the three upload routes take `multipart/form-data`, and they read
-files, never fields that say what to do. A JSON body with anything after it is refused for everyone,
-since the padding a form adds is how its body was made to read as JSON. The web UI sends
-`application/json`; a client with a token is not affected.
+The API does not rest on that. Every route that changes something takes, from a caller with no
+`Authorization` header, only the bodies the web UI sends: `application/json`; `multipart/form-data`
+on the three upload routes, which read files, never fields that say what to do; bytes
+(`application/octet-stream`) on the route that takes a recording's pieces; and no body and no type
+at all for a write that needs none. Everything else is refused, among it the three kinds of body a
+browser's form can send (`application/x-www-form-urlencoded`, `multipart/form-data`, `text/plain`)
+and whatever a link's `ping` sends, none of which can carry an `Authorization` header. A JSON body
+with anything after it is refused for everyone, since the padding a form adds is how its body was
+made to read as JSON. A client with a token is not affected.
 
 Behind both, every response from the web UI carries a Content-Security-Policy, enforced, so that
 something which slipped past the sanitiser still cannot run as the person reading. The policy is

@@ -184,7 +184,7 @@ page as hostile. `SECURITY.md` in the repository gives the policy line by line.
 - An enforced Content-Security-Policy stands behind the sanitiser: scripts only from the instance
   and only as built, no plugins, no framing by another site.
 - The API takes a change from a browser only when it comes from the instance's own pages, and
-  refuses the kinds of body a form can send.
+  only in the kinds of body the web app sends, never those a form or a link can.
 - A file opened on its own runs nothing: its type is fixed at upload, SVG is refused, and it is
   served sandboxed ([files.md](files.md#over-http)).
 - A dashboard's drawing is the one page file whose script runs. It runs in a sandboxed frame with

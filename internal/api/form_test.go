@@ -106,6 +106,22 @@ func TestAFormCannotWriteThroughASession(t *testing.T) {
 		}
 	})
 
+	// Nor any other type a browser sends without a script: a link's ping
+	// posts "PING" as text/ping, at this origin, as whoever clicked.
+	t.Run("a write with no body to read, under another type", func(t *testing.T) {
+		for _, tc := range []struct{ contentType, body string }{
+			{"text/ping", "PING"}, {"image/png", "\x89PNG"}, {"application/octet-stream", "x"}, {"", "x"},
+		} {
+			if status, msg := dana.typed("POST", "/api/auth/logout", tc.contentType, tc.body); status != http.StatusBadRequest ||
+				!strings.Contains(msg, "application/json") {
+				t.Errorf("%q: status %d %q, want 400", tc.contentType, status, msg)
+			}
+		}
+		if status, _ := dana.do("GET", "/api/auth/me", nil); status != http.StatusOK {
+			t.Error("a ping signed Dana out")
+		}
+	})
+
 	t.Run("signing in from a form", func(t *testing.T) {
 		stranger := newClient(t)
 		login := `{"email":"mallory@acme.test","password":"` + testPassword + `"}`
@@ -153,7 +169,26 @@ func TestEveryWriteRefusesAFormsBody(t *testing.T) {
 			}
 		}
 
-		_, msg := dana.typed(method, path, "multipart/form-data; boundary=x", "--x--\r\n")
+		for _, contentType := range []string{"text/ping", "image/gif", ""} {
+			if status, msg := dana.typed(method, path, contentType, "PING"); status != http.StatusBadRequest || !strings.Contains(msg, refusal) {
+				t.Errorf("%s as %q: %d %q, want it refused", pattern, contentType, status, msg)
+			}
+		}
+		_, msg := dana.typed(method, path, "application/octet-stream", "x")
+		if pattern == "PUT /api/recordings/{id}/pieces/{n}" {
+			if strings.Contains(msg, refusal) {
+				t.Errorf("%s refused the bytes a recording's piece is sent as: %q", pattern, msg)
+			}
+		} else if !strings.Contains(msg, refusal) {
+			t.Errorf("%s took bytes: %q", pattern, msg)
+		}
+		// A write with nothing to say sends no body and no type, as the web
+		// app does.
+		if _, msg := dana.typed(method, path, "", ""); strings.Contains(msg, refusal) {
+			t.Errorf("%s refused a write with no body: %q", pattern, msg)
+		}
+
+		_, msg = dana.typed(method, path, "multipart/form-data; boundary=x", "--x--\r\n")
 		switch pattern {
 		case "POST /api/documents/{id}/files", "POST /api/ingest/upload", "POST /api/imports":
 			uploads++

@@ -49,19 +49,27 @@ var takesUploads = map[string]bool{
 	"POST /api/imports":              true,
 }
 
-// notFromAForm refuses a write whose body is typed the way an HTML form types
-// one.
+// takesBytes is the route that takes its body as bytes: a recording's pieces,
+// which the web app sends as application/octet-stream.
+var takesBytes = map[string]bool{
+	"PUT /api/recordings/{id}/pieces/{n}": true,
+}
+
+// notFromAForm refuses a write from a signed-in browser whose body is not one
+// the web app sends.
 //
 // sameOrigin stops another site's page. It cannot stop this site's own: a page
 // someone wrote is drawn at this origin, and until its HTML was held to what a
 // page needs, a <form> in it posted here as whoever clicked. A form's fields
 // can spell out JSON, and a handler that reads none takes any body at all.
 //
-// A form can send three content types and no header of its choosing. The web
-// app sends JSON as application/json and files as multipart to the routes in
-// takesUploads, so everything else a form could send is refused. A request
-// with an Authorization header is no form's and passes: tooling with a token
-// has no session for a page to borrow.
+// The web app sends JSON as application/json, files as multipart to the routes
+// in takesUploads, a recording's pieces as bytes to takesBytes, and a write
+// with nothing to say with no body and no type. Everything else is refused:
+// the three types a form can send, and any other a browser might send without
+// a script, such as a link's ping. A request with an Authorization header is
+// no browser's and passes: tooling with a token has no session for a page to
+// borrow.
 func (s *Server) notFromAForm(pattern string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -70,15 +78,22 @@ func (s *Server) notFromAForm(pattern string, next http.Handler) http.Handler {
 			return
 		}
 		if r.Header.Get("Authorization") == "" {
-			switch formType(r.Header.Get("Content-Type")) {
-			case "application/x-www-form-urlencoded", "text/plain":
-				s.fail(w, r, domain.Invalid("send the request body as application/json: a form's content type is refused here"))
-				return
-			case "multipart/form-data":
+			switch t := formType(r.Header.Get("Content-Type")); {
+			case t == "application/json":
+			case t == "multipart/form-data":
 				if !takesUploads[pattern] {
 					s.fail(w, r, domain.Invalid("send the request body as application/json: only an upload is sent as a form"))
 					return
 				}
+			case t == "application/octet-stream" && takesBytes[pattern]:
+			case t == "" && r.ContentLength == 0 && len(r.TransferEncoding) == 0:
+				// Nothing sent at all: a write that needs no body.
+			case t == "application/x-www-form-urlencoded", t == "text/plain":
+				s.fail(w, r, domain.Invalid("send the request body as application/json: a form's content type is refused here"))
+				return
+			default:
+				s.fail(w, r, domain.Invalid("send the request body as application/json, or send none: other content types are refused here"))
+				return
 			}
 		}
 		next.ServeHTTP(w, r)
