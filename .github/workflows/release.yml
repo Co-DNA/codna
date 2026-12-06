@@ -21,6 +21,11 @@
 # a pre-release, and the image tags `latest` and `0.2` stay where they were.
 # Only a plain version (v0.2.0) moves them.
 #
+# The release page's text is CHANGELOG.md's entry for the version, taken by
+# .github/release-notes.sh (which can be run by hand to see it). A plain
+# version with no entry publishes nothing; a candidate without one gets the
+# Unreleased section.
+#
 # Who may push a v* tag is the repository's setting (a tag ruleset), not this
 # file's.
 name: Release
@@ -55,6 +60,12 @@ jobs:
             echo "::error::${GITHUB_REF_NAME} is at ${GITHUB_SHA}, which is not on main. Nothing is published."
             exit 1
           fi
+      # The release page's text is the changelog's entry for the version. A
+      # plain version with no entry stops here, before the binaries or the
+      # image are published; a candidate may go without one. The text is
+      # printed, so the run's log shows what the page will say.
+      - name: Refuse a version the changelog has no entry for
+        run: .github/release-notes.sh "$GITHUB_REF_NAME"
 
   binaries:
     name: Binaries
@@ -119,11 +130,22 @@ jobs:
           # way no unit test would have caught.
           /tmp/codna help > /dev/null
 
+      # $(...) drops the final newline, so the text and the generated notes
+      # below it are one blank line apart.
+      - name: Release notes from the changelog
+        run: |
+          notes="$(.github/release-notes.sh "$GITHUB_REF_NAME")"
+          printf '%s' "$notes" > "$RUNNER_TEMP/release-notes.md"
+
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: |
             dist/*.tar.gz
             dist/checksums.txt
+          # The changelog's entry, then GitHub's generated notes (the "Full
+          # Changelog" link) under it. Empty for a candidate with nothing in
+          # Unreleased: then the generated notes alone.
+          body_path: ${{ runner.temp }}/release-notes.md
           generate_release_notes: true
           draft: false
           # A candidate is not what "the latest release" should point at.

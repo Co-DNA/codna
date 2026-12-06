@@ -159,8 +159,10 @@ What a release publishes, the binaries and the container image, is built by
 [.github/workflows/release.yml](.github/workflows/release.yml) from the tagged code and nothing
 else: on GitHub's runners, which are new for every job; with no cache from any earlier run; only
 from a tag on `main`; by actions pinned to a commit. CI's own runs publish nothing and are given
-read access only. `checksums.txt` beside the binaries lets a download be checked against the
-release page; it is not signed.
+read access only. The release page's text is the version's entry in [CHANGELOG.md](CHANGELOG.md)
+at the tag; a version with no entry publishes nothing, though a candidate (`v0.2.0-rc1`) may go
+without one. `checksums.txt` beside the binaries lets a download be checked against the release
+page; it is not signed.
 
 ## Supported versions
 
