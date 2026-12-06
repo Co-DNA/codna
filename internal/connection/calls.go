@@ -143,6 +143,13 @@ func checkCalls(kind string, methods []string, headers map[string]string, secret
 	return out, kept, nil
 }
 
+// methodOverrides are headers some APIs read as the request's real method,
+// which would send through a POST what its owner allows only as a read, or
+// a DELETE where they allow only POST.
+var methodOverrides = map[string]bool{
+	"x-http-method-override": true, "x-method-override": true, "x-http-method": true,
+}
+
 // checkHeaders answers headers a connection or a script sends, as they go,
 // or why not: at most MaxHeaders, never a credential or one CoDNA sets.
 func checkHeaders(headers map[string]string, secretHeader string) (map[string]string, string) {
@@ -160,6 +167,8 @@ func checkHeaders(headers map[string]string, secretHeader string) (map[string]st
 			return nil, fmt.Sprintf("%s is a credential, which is the connection's secret header and nobody else's to set", name)
 		case reservedHeaders[lower] || lower == "accept-encoding":
 			return nil, fmt.Sprintf("CoDNA sets %s itself", name)
+		case methodOverrides[lower]:
+			return nil, fmt.Sprintf("%s asks an API to take the request as another method; the methods a connection's owner allows are the only ones sent", name)
 		case value == "" || len(value) > maxHeaderBytes || strings.ContainsAny(value, "\r\n"):
 			return nil, fmt.Sprintf("%s's value is one line of at most %d KB", name, maxHeaderBytes>>10)
 		}

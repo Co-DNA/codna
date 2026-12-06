@@ -60,6 +60,23 @@ func TestAnAPIConnectionsOwnerChoosesWhatScriptsMaySend(t *testing.T) {
 	if c, err = svc.Update(ctx(), dana, "crm", connection.Change{Methods: &none}); err != nil || len(c.Methods) != 0 {
 		t.Fatalf("back to read only: %v, %v", c.Methods, err)
 	}
+
+	// A header some APIs take as the request's real method would send, by
+	// a method the owner allows, one they do not: no script sends one, and
+	// no connection keeps one.
+	post := []string{"POST"}
+	if _, err := svc.Update(ctx(), dana, "crm", connection.Change{Methods: &post}); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{"X-HTTP-Method-Override", "x-method-override", "X-HTTP-Method"} {
+		req, _ := json.Marshal(map[string]any{"method": "POST", "path": "/contacts/1", "headers": map[string]string{h: "DELETE"}})
+		if _, _, reason := svc.Callable(ctx(), dana, "crm", req); !strings.Contains(reason, "another method") {
+			t.Errorf("a call with %s: %q, want refused", h, reason)
+		}
+		if _, err := svc.Update(ctx(), dana, "crm", connection.Change{PlainHeaders: &map[string]string{h: "DELETE"}}); !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("the connection keeping %s: %v, want refused", h, err)
+		}
+	}
 }
 
 // A Jira connection is called with a transition by its status's name, or a
