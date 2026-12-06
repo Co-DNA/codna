@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -94,6 +95,7 @@ func ingestDir(ctx context.Context, args []string) error {
 		return fmt.Errorf("open blob storage: %w", err)
 	}
 	svc := ingest.New(st, blobs, ingest.WithMaxBytes(cfg.MaxUploadBytes))
+	readPDFsApart(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
 	already := map[string]bool{}
 	if *skipExisting {
@@ -211,4 +213,17 @@ func collectFiles(root string) ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// readPDFsApart has PDFs read by this binary in a process of their own
+// (ingest.ReadPDFsApart), so one that sends the reader round for ever is
+// killed instead of holding a core of the server. Where the binary cannot be
+// found, they are read in this process, as before.
+func readPDFsApart(log *slog.Logger) {
+	exe, err := os.Executable()
+	if err != nil {
+		log.Warn("PDFs are read in the server's own process: its program could not be found", "error", err)
+		return
+	}
+	ingest.ReadPDFsApart(exe)
 }

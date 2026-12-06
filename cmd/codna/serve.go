@@ -254,6 +254,7 @@ func serve(ctx context.Context, args []string) error {
 		return fmt.Errorf("open blob storage: %w", err)
 	}
 	ingestService := ingest.New(st, blobs, ingest.WithMaxBytes(cfg.MaxUploadBytes))
+	readPDFsApart(log)
 	// Pages' images and PDFs, under the same storage root as the originals
 	// (docs/adr/0015).
 	fileService := attachment.New(st, blobs, documentService)

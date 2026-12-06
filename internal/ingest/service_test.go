@@ -24,6 +24,21 @@ import (
 var st *store.Store
 
 func TestMain(m *testing.M) {
+	// The PDF tests run this binary as the process that reads a PDF apart
+	// (pdfchild_test.go); it can also be told to hang or to fail.
+	if len(os.Args) > 1 && os.Args[1] == ingest.PDFChildArg {
+		switch os.Getenv("CODNA_TEST_PDF_CHILD") {
+		case "hang":
+			for {
+			}
+		case "fail":
+			os.Exit(2)
+		}
+		if err := ingest.ServePDFChild(os.Stdin, os.Stdout); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	s, err := testdb.Open(context.Background(), "ingest")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "skipping ingest integration tests: %v\n", err)

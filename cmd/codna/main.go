@@ -20,6 +20,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/Co-DNA/codna/internal/domain"
+	"github.com/Co-DNA/codna/internal/ingest"
 	"github.com/Co-DNA/codna/internal/version"
 )
 
@@ -49,6 +50,10 @@ func run() error {
 	defer stop()
 
 	name, args := os.Args[1], os.Args[2:]
+	if name == ingest.PDFChildArg {
+		// The server reading one PDF in a process of its own.
+		return ingest.ServePDFChild(os.Stdin, os.Stdout)
+	}
 	switch name {
 	case "version", "--version", "-v":
 		fmt.Println(version.String())

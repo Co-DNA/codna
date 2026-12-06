@@ -30,6 +30,8 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 - `CODNA_TRUSTED_PROXIES` names the proxies in front of CoDNA. Set, only they are passed over when
   a caller's address is read for the rate limits, so a caller on a private network behind a proxy
   that adds to `X-Forwarded-For` is counted under its own address. Unset, nothing changes.
+- A PDF is read in a process of its own, stopped if it runs past its time: a malformed PDF that
+  never finishes fails with a reason instead of holding a core of the server.
 
 ## 0.1.0 - 2026-12-06
 

@@ -241,7 +241,13 @@ func (pdfConverter) Handles(mime, filename string) bool {
 // The important behaviour is the warning below. Silently producing an empty
 // raw document from a scanned contract is the worst outcome available -- it
 // looks ingested, it is searchable, and it contains nothing.
+//
+// Once ReadPDFsApart names a program, the reading is done in a process of its
+// own, which is killed if it runs past its time.
 func (pdfConverter) Convert(data []byte, filename string) (Converted, error) {
+	if exe := pdfChild.Load(); exe != nil {
+		return readPDFApart(*exe, data, filename)
+	}
 	return convertPDF(data, filename, maxPDFPages, maxPDFTime)
 }
 

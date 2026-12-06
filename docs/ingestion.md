@@ -90,7 +90,11 @@ A PDF is read for at most 5,000 pages and one minute. The page count is the file
 a malformed file can claim billions; one cut short says how far it was read, and the original is
 kept whole. Its page tree is the file's own too, and one that lists itself has no end: it is
 walked no deeper than a real tree goes and no further than the pages wanted, and a page whose
-chain of parents never ends is passed over. A `.docx` whose `document.xml` would expand beyond
+chain of parents never ends is passed over. The library may hold loops nobody has found yet, so
+the server and `codna ingest` read each PDF in a process of their own, started from the same
+binary, on one core and with its memory held to 512 MB, and stop it 15 seconds after the minute is
+up: a PDF that never finishes fails with a reason instead of holding a core of the server. A
+`.docx` whose `document.xml` would expand beyond
 64 MB, which a zip of a few hundred kilobytes can declare, is refused before any of it is read. A file that makes a converter fail outright is refused as malformed, with the original
 stored, whether it came by upload or inside an import.
 
