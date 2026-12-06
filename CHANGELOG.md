@@ -10,7 +10,11 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 
 ## Unreleased
 
-Nothing yet.
+### Fixed
+
+- `./selfhost` runs the instance with what its `selfhost.env` says, whatever the shell has: a
+  variable of the same name exported there, such as `PUBLIC_URL` or `TYPESENSE_API_KEY`, used to
+  take the place of the instance's own.
 
 ## 0.1.1 - 2026-12-06
 

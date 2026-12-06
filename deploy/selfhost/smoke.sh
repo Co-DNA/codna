@@ -33,6 +33,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Names selfhost.env sets, exported here as a shell might have them for
+# something else: the instance must run with its own.
+export TYPESENSE_API_KEY=from-the-shell ORG_NAME="From the shell"
+
 echo "Setting up a throwaway CoDNA at $URL ..."
 out=$("$ROOT/selfhost" up --address "localhost:$PORT" --org "Smoke Test" --email first@example.com --name First 2>&1) ||
 	{ printf '%s\n' "$out" | tail -n 30; echo "FAIL  ./selfhost up"; exit 1; }
@@ -107,6 +111,7 @@ rm -rf "$backup"
 echo "How it runs:"
 of() { "$CONTAINER" inspect --format "$2" "$("$CONTAINER" compose -p "$SELFHOST_PROJECT" ps -q "$1")" 2>/dev/null || echo missing; }
 case $(of typesense '{{json .Args}}') in '' | *missing* | *api-key*) bad "the search index's key is not on its command line" ;; *) ok "the search index's key is not on its command line" ;; esac
+case $(of typesense '{{json .Config.Env}}') in '' | *missing* | *from-the-shell*) bad "it runs with its own secrets, not the shell's variables of the same name" ;; *) ok "it runs with its own secrets, not the shell's variables of the same name" ;; esac
 case $(of codna '{{json .HostConfig.CapDrop}}') in *ALL*) ok "CoDNA runs with no capabilities" ;; *) bad "CoDNA runs with no capabilities" ;; esac
 case $(of codna '{{json .HostConfig.SecurityOpt}}') in *no-new-privileges*) ok "and can gain none" ;; *) bad "and can gain none" ;; esac
 

@@ -66,9 +66,19 @@ runtime() {
 	"$CONTAINER" info >/dev/null 2>&1 || die "$CONTAINER is installed but not running: start it and run this again"
 }
 
+# Compose fills the files' ${NAMES} from selfhost.env, but takes a variable of
+# the same name from the shell first: a PUBLIC_URL or a TYPESENSE_API_KEY
+# exported there for something else would run this CoDNA in place of its own.
+# So every name selfhost.env sets is taken out of Compose's environment.
 compose() {
-	"$CONTAINER" compose -p "$PROJECT" --env-file "$ENV_FILE" \
-		-f "$ROOT/deploy/selfhost/compose.yaml" -f "$STATE/compose.override.yaml" "$@"
+	(
+		while IFS='=' read -r name _; do
+			case $name in '' | *[!A-Za-z0-9_]*) continue ;; esac
+			unset "$name"
+		done <"$ENV_FILE"
+		exec "$CONTAINER" compose -p "$PROJECT" --env-file "$ENV_FILE" \
+			-f "$ROOT/deploy/selfhost/compose.yaml" -f "$STATE/compose.override.yaml" "$@"
+	)
 }
 
 # --- what was answered, kept in .selfhost/selfhost.env ---------------------------
