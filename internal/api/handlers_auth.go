@@ -8,14 +8,13 @@ import (
 	"github.com/Co-DNA/codna/internal/auth"
 	"github.com/Co-DNA/codna/internal/domain"
 	"github.com/Co-DNA/codna/internal/people"
-	"github.com/Co-DNA/codna/internal/ratelimit"
 )
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// One address gets so many tries a minute, right or wrong, before the
 	// password is even read: failed tries for one account are held back by
 	// the account, and this holds back one caller trying many accounts.
-	if addr := ratelimit.Address(r); addr != "" {
+	if addr := s.limits.Proxies.Address(r); addr != "" {
 		if wait := s.limits.SignIn.Take(addr); wait > 0 {
 			s.log.Warn("rate limited", "what", "sign-ins", "address", addr,
 				"request_id", RequestIDFrom(r.Context()))

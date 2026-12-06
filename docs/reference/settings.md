@@ -280,6 +280,10 @@ Default: `60`
 
 Uploads and calls that reach a model, a minute, for one person: files, ingests and imports, new recordings and transcriptions, chat messages, asking an agent, running or improving an automation, whether from the web app or their AI tool.
 
+### `CODNA_TRUSTED_PROXIES`
+
+The proxies in front of CoDNA, by address or range, comma-separated (`10.0.0.5, 10.0.1.0/24`). Only these are passed over when a caller's address is read from `X-Forwarded-For`, so someone on a private network behind them is counted under their own address, whatever they write in the header. Left empty, every address on the machine or a private network is taken for a proxy, which suits a proxy that replaces the header, as Caddy does. Behind one that adds to it, name the proxies here, or a caller on a private network behind it may be counted under an address they gave.
+
 ## Retention
 
 Revision history is kept forever, and that is deliberately not configurable. Only these are time-bounded.

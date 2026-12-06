@@ -11,6 +11,7 @@ package ratelimit
 import (
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -96,39 +97,80 @@ func Seconds(wait time.Duration) int {
 	return s
 }
 
+// Address is where a request came from, for limiting by it, with no proxies
+// named: Proxies{}.Address.
+func Address(r *http.Request) string { return Proxies{}.Address(r) }
+
+// Proxies are the proxies in front of CoDNA, as the operator names them
+// (CODNA_TRUSTED_PROXIES). The zero value names none, and then every address
+// on this machine or a private network is taken for a proxy.
+type Proxies struct {
+	named []netip.Prefix
+}
+
+// NewProxies names the proxies in front of CoDNA: their addresses or ranges.
+func NewProxies(named []netip.Prefix) Proxies { return Proxies{named: named} }
+
+// proxy reports an address one of these proxies sends from.
+func (p Proxies) proxy(addr string) bool {
+	if len(p.named) == 0 {
+		return private(addr)
+	}
+	a, err := netip.ParseAddr(addr)
+	if err != nil {
+		return false
+	}
+	a = a.Unmap()
+	for _, n := range p.named {
+		if n.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
 // Address is where a request came from, for limiting by it.
 //
 // The peer's own address is the only one that cannot be made up, so it is
-// used as it is unless the peer is a proxy: one on this machine or on a
-// private network, which is how CoDNA is served. Then the proxy's
-// X-Forwarded-For is read from the right, the end proxies write, and the
-// first address that is not itself a private one is the caller's: whatever a
-// caller put in the header themselves sits to the left of it. If every
-// address is private, the caller is on the private network too, and the
-// leftmost is the best there is.
+// used as it is unless the peer is a proxy. Then the proxy's X-Forwarded-For
+// is read from the right, the end proxies write, and the first address that
+// is not itself a proxy's is the caller's: whatever a caller put in the
+// header themselves sits to the left of it.
 //
-// It is "" when the peer is on this machine or a private network and no
-// header speaks for anyone else: the operator's own script or test, or a
-// proxy that reports nothing. Limiting by the peer's address then would
-// count every caller behind that proxy as one and hold them all back
-// together, so such a request is not limited by address at all.
-func Address(r *http.Request) string {
+// With no proxies named, a proxy is any address on this machine or a private
+// network, which is how CoDNA is served; the first address from the right
+// that is not a private one is the caller's, and if every address is
+// private, the caller is on the private network too and the leftmost is the
+// best there is. A caller on the private network behind a proxy that adds to
+// the header rather than replacing it can then choose the address it is
+// counted under; naming the proxies closes that, since only their addresses
+// are passed over.
+//
+// It is "" when the peer is a proxy and no header speaks for anyone else: the
+// operator's own script or test, or a proxy that reports nothing. Limiting by
+// the peer's address then would count every caller behind that proxy as one
+// and hold them all back together, so such a request is not limited by
+// address at all.
+func (p Proxies) Address(r *http.Request) string {
 	peer := r.RemoteAddr
 	if host, _, err := net.SplitHostPort(peer); err == nil {
 		peer = host
 	}
-	if !private(peer) {
+	if !p.proxy(peer) {
 		return peer
 	}
 	fwd := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
 	for i := len(fwd) - 1; i >= 0; i-- {
-		if a := strings.TrimSpace(fwd[i]); a != "" && net.ParseIP(a) != nil && !private(a) {
+		a := strings.TrimSpace(fwd[i])
+		if a != "" && net.ParseIP(a) != nil && !p.proxy(a) {
 			return a
 		}
 	}
-	for _, a := range fwd {
-		if a = strings.TrimSpace(a); net.ParseIP(a) != nil {
-			return a
+	if len(p.named) == 0 {
+		for _, a := range fwd {
+			if a = strings.TrimSpace(a); net.ParseIP(a) != nil {
+				return a
+			}
 		}
 	}
 	if a := strings.TrimSpace(r.Header.Get("X-Real-Ip")); net.ParseIP(a) != nil {

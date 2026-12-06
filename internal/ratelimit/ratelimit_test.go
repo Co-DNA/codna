@@ -2,6 +2,7 @@ package ratelimit_test
 
 import (
 	"net/http"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -68,6 +69,36 @@ func TestTheCallersAddress(t *testing.T) {
 			r.Header.Set("X-Real-Ip", tc.real)
 		}
 		if got := ratelimit.Address(r); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// Named, the proxies are the only addresses passed over: a caller on the
+// private network behind one is counted under its own address, whatever it
+// wrote in the header, and an address that is no proxy's is taken as it is.
+func TestTheCallersAddressBehindNamedProxies(t *testing.T) {
+	p := ratelimit.NewProxies([]netip.Prefix{netip.MustParsePrefix("10.30.0.5/32"), netip.MustParsePrefix("127.0.0.1/32")})
+	for _, tc := range []struct {
+		name, peer, forwarded, real, want string
+	}{
+		{"a caller on the private network, writing an address of its choosing", "10.30.0.5:5000", "198.51.100.1, 10.20.0.7", "", "10.20.0.7"},
+		{"and another made up each time", "10.30.0.5:5000", "198.51.100.2, 10.20.0.7", "", "10.20.0.7"},
+		{"behind two of them", "127.0.0.1:5000", "198.51.100.1, 203.0.113.9, 10.30.0.5", "", "203.0.113.9"},
+		{"a peer on the private network that is no proxy", "10.20.0.7:5000", "198.51.100.1", "", "10.20.0.7"},
+		{"a direct caller", "203.0.113.9:4411", "198.51.100.1", "", "203.0.113.9"},
+		{"a proxy that sets only X-Real-Ip", "10.30.0.5:5000", "", "203.0.113.9", "203.0.113.9"},
+		{"a proxy that says nothing", "10.30.0.5:5000", "", "", ""},
+	} {
+		r, _ := http.NewRequest("GET", "/", nil)
+		r.RemoteAddr = tc.peer
+		if tc.forwarded != "" {
+			r.Header.Set("X-Forwarded-For", tc.forwarded)
+		}
+		if tc.real != "" {
+			r.Header.Set("X-Real-Ip", tc.real)
+		}
+		if got := p.Address(r); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}

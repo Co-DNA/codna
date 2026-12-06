@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -81,6 +82,11 @@ type Config struct {
 	RateSignIn int
 	RateOpen   int
 	RateCostly int
+	// TrustedProxies are the proxies in front of CoDNA, by address or range,
+	// as CODNA_TRUSTED_PROXIES names them: only they are passed over when
+	// X-Forwarded-For is read for a caller's address. None named, every
+	// private address is taken for one.
+	TrustedProxies []netip.Prefix
 
 	// BootstrapEmail and BootstrapName are the first person `codna bootstrap`
 	// creates when none is given on the command line.
@@ -224,6 +230,8 @@ func load(getenv func(string) string) (*Config, error) {
 		RateSignIn: r.number("CODNA_RATE_SIGN_IN"),
 		RateOpen:   r.number("CODNA_RATE_OPEN"),
 		RateCostly: r.number("CODNA_RATE_COSTLY"),
+
+		TrustedProxies: r.prefixes("CODNA_TRUSTED_PROXIES"),
 
 		BootstrapEmail: r.text("CODNA_BOOTSTRAP_EMAIL"),
 		BootstrapName:  r.text("CODNA_BOOTSTRAP_NAME"),
@@ -551,6 +559,30 @@ func (r *reader) origins(name string) []string {
 		}
 		seen[strings.ToLower(o)] = true
 		out = append(out, u.Scheme+"://"+strings.ToLower(u.Host))
+	}
+	return out
+}
+
+// prefixes reads a comma-separated list of addresses and ranges, an address
+// standing for itself alone.
+func (r *reader) prefixes(name string) []netip.Prefix {
+	var out []netip.Prefix
+	for _, part := range strings.Split(r.text(name), ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if prefix, err := netip.ParsePrefix(part); err == nil {
+			out = append(out, prefix.Masked())
+			continue
+		}
+		addr, err := netip.ParseAddr(part)
+		if err != nil {
+			r.errs = append(r.errs, fmt.Errorf("%s names addresses or ranges, such as 10.0.0.5 or 10.0.0.0/24: %q is neither", name, part))
+			continue
+		}
+		addr = addr.Unmap()
+		out = append(out, netip.PrefixFrom(addr, addr.BitLen()))
 	}
 	return out
 }

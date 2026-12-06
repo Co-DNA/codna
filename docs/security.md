@@ -280,7 +280,10 @@ it is here so an assessment starts from it.
 - **Rate limits are a brake, not a wall.** They are counted in the server's memory, so a restart
   clears them. Limits by caller address rely on the proxy in front of CoDNA saying who the caller
   is: behind a proxy that sends no forwarding header they do not apply, and people behind one
-  shared address share its allowance.
+  shared address share its allowance. Unless the proxies are named (`CODNA_TRUSTED_PROXIES`),
+  every private address is taken for one, so behind a proxy that adds to the forwarding header
+  rather than replacing it, a caller on a private network may be counted under an address of its
+  own choosing.
 - **Denial of service by someone signed in** is bounded by the limits above, not ruled out.
 - **The sandbox rests on its WebAssembly runtime.** Scripts are held by wazero and a QuickJS
   binding, with CoDNA's own narrowing on top. A flaw in either is a flaw in the sandbox, which is

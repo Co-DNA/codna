@@ -25,6 +25,9 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
   only for people who may see that data.
 - `codna export --as`, `codna import` and `codna ingest` are recorded in the management audit
   (`export.as`, `import.as`, `ingest.as`), naming the person they acted as.
+- `CODNA_TRUSTED_PROXIES` names the proxies in front of CoDNA. Set, only they are passed over when
+  a caller's address is read for the rate limits, so a caller on a private network behind a proxy
+  that adds to `X-Forwarded-For` is counted under its own address. Unset, nothing changes.
 
 ## 0.1.0 - 2026-12-06
 

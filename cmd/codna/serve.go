@@ -645,9 +645,10 @@ func serve(ctx context.Context, args []string) error {
 		// HTTP, which is how local development is served.
 		SecureCookies: cfg.SecureCookies(),
 		Limits: api.Limits{
-			SignIn: ratelimit.New(cfg.RateSignIn),
-			Open:   ratelimit.New(cfg.RateOpen),
-			Costly: costlyLimit,
+			SignIn:  ratelimit.New(cfg.RateSignIn),
+			Open:    ratelimit.New(cfg.RateOpen),
+			Costly:  costlyLimit,
+			Proxies: ratelimit.NewProxies(cfg.TrustedProxies),
 		},
 		SSO: sso,
 	})

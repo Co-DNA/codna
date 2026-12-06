@@ -21,6 +21,9 @@ type Limits struct {
 	// Costly is one person's uploads and calls that reach a model. The MCP
 	// server counts the tools that do the same against the same limiter.
 	Costly *ratelimit.Limiter
+	// Proxies are the proxies in front of CoDNA, whose X-Forwarded-For says
+	// who a caller is (CODNA_TRUSTED_PROXIES).
+	Proxies ratelimit.Proxies
 }
 
 // costly is the routes that take an upload or reach a model: one person's
@@ -70,7 +73,7 @@ func (s *Server) limitAddress(l *ratelimit.Limiter, what string) func(http.Handl
 			return next
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			addr := ratelimit.Address(r)
+			addr := s.limits.Proxies.Address(r)
 			if addr == "" {
 				// Nobody to tell apart: see ratelimit.Address.
 				next.ServeHTTP(w, r)

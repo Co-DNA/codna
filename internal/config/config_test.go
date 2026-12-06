@@ -362,6 +362,34 @@ func TestPublicURLAliasesAreAddresses(t *testing.T) {
 	}
 }
 
+// The proxies in front are named by address or range; an address stands for
+// itself alone.
+func TestTrustedProxiesAreAddressesOrRanges(t *testing.T) {
+	env := map[string]string{"DATABASE_URL": "postgres://x", "TYPESENSE_API_KEY": "k",
+		"CODNA_TRUSTED_PROXIES": " 10.0.0.5, 10.0.1.9/24 ,::ffff:10.0.0.6,2001:db8::1"}
+	c, err := load(func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range c.TrustedProxies {
+		got = append(got, p.String())
+	}
+	if strings.Join(got, " ") != "10.0.0.5/32 10.0.1.0/24 10.0.0.6/32 2001:db8::1/128" {
+		t.Errorf("proxies %v", got)
+	}
+	for _, bad := range []string{"lb01", "10.0.0.5:80", "10.0.0.0/33"} {
+		env["CODNA_TRUSTED_PROXIES"] = bad
+		if _, err := load(func(k string) string { return env[k] }); err == nil {
+			t.Errorf("%q was taken as a proxy", bad)
+		}
+	}
+	delete(env, "CODNA_TRUSTED_PROXIES")
+	if c, err := load(func(k string) string { return env[k] }); err != nil || len(c.TrustedProxies) != 0 {
+		t.Errorf("none named: %v, %v", c.TrustedProxies, err)
+	}
+}
+
 // compose.yaml and .env.example print a database password and a search key
 // for development. The server names them when it finds them, so it can warn
 // an instance that took them somewhere else.
