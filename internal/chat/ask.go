@@ -142,8 +142,10 @@ func (s *Service) Ask(ctx context.Context, actor domain.Actor, scope, ref, quest
 	if raw, err := json.Marshal(keepable(msgs)); err == nil {
 		_ = s.store.SetAgentExchangeMessages(saved, sqlcgen.SetAgentExchangeMessagesParams{ID: exID, Messages: raw})
 	}
-	if err := s.store.AddAgentAsk(saved, sqlcgen.AddAgentAskParams{ID: uuid.Must(uuid.NewV7()), AgentID: row.UserID, ExchangeID: &exID,
-		UseID: &use.ID, Question: question, Answer: out.Text}); err != nil {
+	// Kept for the agent's responsible people without who asked, and with no
+	// link to the exchange or the use that would say it (docs/adr/0051).
+	if err := s.store.AddAgentAsk(saved, sqlcgen.AddAgentAskParams{ID: uuid.Must(uuid.NewV7()), AgentID: row.UserID,
+		Question: question, Answer: out.Text}); err != nil {
 		s.log.Error("could not keep an agent's question", "agent", row.Slug, "error", err)
 	}
 	return out, nil

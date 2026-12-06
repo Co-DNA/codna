@@ -284,10 +284,10 @@ any build from 2026-10-15 on, but an earlier build names the column in every que
 and fails. From a build that old, go back with the dump from step 2, not by rolling the image back.
 Rolling 00009 back brings the column back with everyone a member.
 
-### Migrations 00010 to 00070: nothing to do by hand
+### Migrations 00010 to 00071: nothing to do by hand
 
-Each of these adds tables, columns or indexes, or fills in rows the new code reads; none drops or
-renames anything the release before it reads, so `codna migrate up` is the whole step and rolling
+Each of these adds tables, columns or indexes, or fills in rows the new code reads (00071 empties
+two links nothing reads); none drops or renames anything the release before it reads, so `codna migrate up` is the whole step and rolling
 the image back lands on a binary that still works. Each migration file opens with a comment saying
 what it adds and why.
 

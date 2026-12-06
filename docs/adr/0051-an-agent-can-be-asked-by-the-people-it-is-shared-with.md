@@ -112,7 +112,8 @@ who may ask it, and a tool for the chat to ask with.
   pages the agent read are counted as its reads (0021), with who asked
   ([0033](0033-reads-and-edits-name-the-ai-tool.md)).
 - **The agent's responsible people see each question and its answer for 90 days,** without who
-  asked. Who asked stays in the counts. It shows them what people need and what the agent gets
+  asked. Who asked stays in the counts. A kept question holds no link to the exchange or the
+  chat use it came from, which would say who asked. It shows them what people need and what the agent gets
   wrong.
 
 ## Consequences

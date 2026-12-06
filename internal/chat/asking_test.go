@@ -130,6 +130,11 @@ func TestAnAgentIsAskedByThePeopleItIsSharedWith(t *testing.T) {
 	if _, err := c.AgentQuestions(ctx(), h.ana, "admin-helper"); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("an asker read the agent's questions: %v", err)
 	}
+	// Nor does the kept question point at what would say who asked.
+	var linked int
+	if err := st.Pool().QueryRow(ctx(), `SELECT count(*) FROM agent_asks WHERE exchange_id IS NOT NULL OR use_id IS NOT NULL`).Scan(&linked); err != nil || linked != 0 {
+		t.Errorf("%d kept questions link to their exchange or use: %v", linked, err)
+	}
 	if set, _ = c.AgentAsking(ctx(), levan, "admin-helper"); set.Asks != 1 || set.AskedBy != 1 || set.SpentMicros <= 0 {
 		t.Errorf("its month: %+v", set)
 	}
