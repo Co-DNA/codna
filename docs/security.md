@@ -295,7 +295,27 @@ it is here so an assessment starts from it.
   rather than replacing it, a caller on a private network may be counted under an address of its
   own choosing.
 - **Denial of service by someone signed in** is bounded by the limits above, not ruled out.
+- **A budget is checked before a model is asked and charged after.** Asks that start together each
+  pass the check, so a month can end a little over its budget, by what those asks cost; the rate
+  limit on costly calls bounds how many there can be. Reserving the cost first would need it known
+  before the model answers, which it is not. The chat has a budget per person; finding pages by
+  meaning and an automation's asks draw only on the instance's month.
+- **The chat's one-message-at-a-time rule holds within one server process.** Two processes
+  serving one instance could each answer a message of the same person at once. CoDNA is run as one
+  process per instance.
+- **A sealed secret is not tied to the row it is stored in.** Connection secrets and model keys
+  are encrypted with the instance's key, and someone who can write to the database could move one
+  sealed value to another row, where it would be used. Whoever can write to the database can
+  already do anything (the host is trusted, above), so the values are not bound to their rows.
 - **The sandbox rests on its WebAssembly runtime.** Scripts are held by wazero and a QuickJS
   binding, with CoDNA's own narrowing on top. A flaw in either is a flaw in the sandbox, which is
   why a script also runs with its owner's rights only and no ambient access.
 - **A release's checksums are not signed**, and base images are named by tag, not digest.
+- **`./selfhost up` is a quick start, not a hardened install.** CoDNA and its identity provider
+  share one Postgres account, which owns both databases; the images it runs are named by tag, so
+  a new pull can bring a new build; `./selfhost backup` writes the databases and the secrets
+  unencrypted, for the operator to encrypt and copy off the machine; and nothing clears away the
+  AI tools that registered themselves with its identity provider, which lets no more register past
+  its limit (200 by Keycloak's default) until unused ones are removed in its admin console. A
+  production install keeps the accounts apart and pins what it runs
+  ([deploy/README.md](../deploy/README.md)).
