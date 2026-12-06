@@ -204,19 +204,7 @@ func (s *Service) Receive(ctx context.Context, secret string, req Request) Recei
 		}
 	}
 	kept.Body = req.Body
-	for _, h := range deliveryHeaders {
-		if v := strings.TrimSpace(req.Header.Get(h)); v != "" {
-			v = domain.CutText(v, 200)
-			kept.DeliveryID = &v
-			break
-		}
-	}
-	if kept.DeliveryID == nil && scheme == SignatureStripe {
-		// Stripe sends no delivery header; each retry carries the event's id.
-		if id := stripeEventID(req.Body); id != "" {
-			kept.DeliveryID = &id
-		}
-	}
+	kept.DeliveryID = deliveryID(scheme, req.Header, req.Body)
 
 	duplicate := false
 	err = s.store.Tx(ctx, func(q *sqlcgen.Queries) error {

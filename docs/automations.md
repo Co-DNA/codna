@@ -149,7 +149,7 @@ An app is answered before anything runs:
 | Answer | When |
 |---|---|
 | 202 | taken: kept, and its runs queued |
-| 200 | a retry: the `Webhook-Id`, `Svix-Id`, `X-GitHub-Delivery` or `Idempotency-Key` it carries, or a Stripe event's `id` where Stripe's signature is checked, came before, while that request is kept. Nothing runs |
+| 200 | a retry, while the first is kept, and nothing runs. Where a signature is checked, a retry is told by what the signature covers: the signed `Webhook-Id` or `Svix-Id`, a Stripe event's `id`, and for GitHub and a plain HMAC, which sign only the body, the same body. Where none is, by the `Webhook-Id`, `Svix-Id`, `X-GitHub-Delivery` or `Idempotency-Key` it carries |
 | 404 | no such address, an address replaced, a connection switched off, or connections switched off on the instance: all the same, so an address can't be probed |
 | 401 | the connection checks a signature, and this one is missing, does not match, or was made more than 5 minutes ago |
 | 405 | anything but a POST |

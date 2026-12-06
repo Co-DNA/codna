@@ -364,6 +364,51 @@ func TestASignedConnectionRefusesWhatItsAppDidNotSign(t *testing.T) {
 	}
 }
 
+// On a signed connection, what tells a retry from a new delivery is only
+// what the signature covers: a signed request sent again with another id
+// header it does not sign is the same delivery, and starts nothing.
+func TestARetryIsKnownByWhatItsSignatureCovers(t *testing.T) {
+	reset(t)
+	s := receiving(t)
+	on(t)
+	members(t)
+	dana := person(t, "dana")
+	gh, err := s.Create(ctx(), dana, connection.Input{Name: "repo", Kind: connection.KindIncoming,
+		Signature: "github", SignatureSecret: "gh-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"action":"opened","number":7}`
+	m := hmac.New(sha256.New, []byte("gh-secret"))
+	m.Write([]byte(body))
+	signed := "sha256=" + hex.EncodeToString(m.Sum(nil))
+	ghSecret := secretOf(t, gh)
+	if got := s.Receive(ctx(), ghSecret, post(body, "application/json", "X-Hub-Signature-256", signed, "X-GitHub-Delivery", "d-1")); got.Status != http.StatusAccepted {
+		t.Fatalf("first delivery: %d %q", got.Status, got.Reason)
+	}
+	if got := s.Receive(ctx(), ghSecret, post(body, "application/json", "X-Hub-Signature-256", signed, "X-GitHub-Delivery", "d-2")); got.Status != http.StatusOK {
+		t.Errorf("the same signed body under another delivery id: %d, want 200 (a retry)", got.Status)
+	}
+
+	pay, err := s.Create(ctx(), dana, connection.Input{Name: "payments", Kind: connection.KindIncoming,
+		Signature: "stripe", SignatureSecret: "whsec_test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := `{"id":"evt_7","type":"invoice.paid"}`
+	at := time.Now()
+	sm := hmac.New(sha256.New, []byte("whsec_test"))
+	fmt.Fprintf(sm, "%d.%s", at.Unix(), event)
+	stripeSig := fmt.Sprintf("t=%d,v1=%s", at.Unix(), hex.EncodeToString(sm.Sum(nil)))
+	paySecret := secretOf(t, pay)
+	if got := s.Receive(ctx(), paySecret, post(event, "application/json", "Stripe-Signature", stripeSig)); got.Status != http.StatusAccepted {
+		t.Fatalf("first event: %d %q", got.Status, got.Reason)
+	}
+	if got := s.Receive(ctx(), paySecret, post(event, "application/json", "Stripe-Signature", stripeSig, "Idempotency-Key", "fresh")); got.Status != http.StatusOK {
+		t.Errorf("the same signed event with an id header added: %d, want 200 (a retry)", got.Status)
+	}
+}
+
 // What a connection checks is changed by its owner alone: a new scheme needs
 // its secret, a secret alone keeps the scheme, and "" checks none.
 func TestASignatureCheckIsChangedByItsOwner(t *testing.T) {

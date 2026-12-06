@@ -230,6 +230,49 @@ func mac(key, message []byte) []byte {
 
 // stripeEventID is a Stripe event's id, which its every retry carries: the
 // delivery id of a request to a connection that checks Stripe's signature.
+// deliveryID is what tells a retry of a delivery from a new one, or nil when
+// nothing does. On a signed connection it is only what the signature covers:
+// the id Standard Webhooks sign, Stripe's event id in the body, and for
+// GitHub and a plain HMAC, which sign the body alone, the body itself. An id
+// header the signature leaves out could be changed by whoever replays a
+// signed request, to have it taken again. An unsigned connection takes the
+// first delivery header it is sent.
+func deliveryID(scheme string, h http.Header, body []byte) *string {
+	id := ""
+	switch scheme {
+	case SignatureStandard:
+		if h.Get("Webhook-Signature") != "" {
+			id = h.Get("Webhook-Id")
+		} else {
+			id = h.Get("Svix-Id")
+		}
+	case SignatureStripe:
+		id = stripeEventID(body)
+		if id == "" {
+			id = bodyID(body)
+		}
+	case SignatureGitHub, SignatureHMAC:
+		id = bodyID(body)
+	case "":
+		for _, name := range deliveryHeaders {
+			if id = h.Get(name); strings.TrimSpace(id) != "" {
+				break
+			}
+		}
+	}
+	if id = strings.TrimSpace(id); id == "" {
+		return nil
+	}
+	id = domain.CutText(id, 200)
+	return &id
+}
+
+// bodyID names a delivery by its body.
+func bodyID(body []byte) string {
+	sum := sha256.Sum256(body)
+	return "body:" + hex.EncodeToString(sum[:])
+}
+
 func stripeEventID(body []byte) string {
 	var event struct {
 		ID string `json:"id"`
