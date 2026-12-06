@@ -349,7 +349,8 @@ func (s *Service) Accepted(ctx context.Context, actor domain.Actor, ref string) 
 }
 
 // MyEdits lists what this person or agent suggested, newest first, with how
-// each went: how a routine's next run learns what was taken.
+// each went: how a routine's next run learns what was taken. A suggestion on
+// a page they can no longer read is left out.
 func (s *Service) MyEdits(ctx context.Context, actor domain.Actor, limit int32) ([]EditSuggestion, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
@@ -360,8 +361,21 @@ func (s *Service) MyEdits(ctx context.Context, actor domain.Actor, limit int32) 
 	if err != nil {
 		return nil, fmt.Errorf("list your suggestions: %w", err)
 	}
+	// Only pages they can still read: a suggestion on one since lost would
+	// name it as it is now, its title and address.
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.DocumentID)
+	}
+	readable, err := s.store.Readable(ctx, actor, ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]EditSuggestion, 0, len(rows))
 	for _, r := range rows {
+		if !readable[r.DocumentID] {
+			continue
+		}
 		sg, err := listed(sqlcgen.EditSuggestionsAwaitingDecisionRow(r))
 		if err != nil {
 			return nil, err

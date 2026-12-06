@@ -641,6 +641,24 @@ func TestAnEditorsReachFollowsThePolicy(t *testing.T) {
 		}
 	})
 
+	t.Run("a page the editor has since lost leaves what they gave frank", func(t *testing.T) {
+		if err := svc.Revoke(ctx(), author, root.ID.String(), editor.Email); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_, _ = svc.Share(ctx(), author, sharing.ShareRequest{
+				DocumentRefs: []string{root.ID.String()}, Recipient: editor.Email, Permission: domain.PermissionWrite,
+			})
+		})
+		got, err := svc.SharedWith(ctx(), editor, frank.Email, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Documents) != 1 || got.Documents[0].Document.Title != "Editable" {
+			t.Errorf("shared with frank = %+v, want only Editable: the editor can no longer read Root", got.Documents)
+		}
+	})
+
 	t.Run("the share field offers whoever the editor shared with", func(t *testing.T) {
 		rows, err := st.KnownPeople(ctx(), sqlcgen.KnownPeopleParams{UserID: editor.ID, RowLimit: 50})
 		if err != nil {

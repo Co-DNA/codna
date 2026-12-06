@@ -58,7 +58,8 @@
     <span class="ava ai" aria-hidden="true">K</span>
     <p class="s">
       <span class="who">Your keeper</span>
-      proposes an edit to <a href={docHref(p.document.address)}>{p.document.title}</a>{#if p.source.address}, from
+      proposes an edit to {#if p.document.address}<a href={docHref(p.document.address)}>{p.document.title}</a
+        >{:else}{p.document.title}{/if}{#if p.source.address}, from
         <a href={docHref(p.source.address)}>{p.source.title}</a>{/if}
     </p>
     {#if !open}

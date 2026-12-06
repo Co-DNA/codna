@@ -558,11 +558,14 @@ func (s *Service) Proposals(ctx context.Context, actor domain.Actor, limit int32
 			return nil, fmt.Errorf("decode a proposal's edits: %w", err)
 		}
 		// The page as the person sees it now: gone from them, the proposal
-		// can only be dropped.
+		// can only be dropped, and says nothing of the page as it is now --
+		// its title, its address -- nor what the change would do to it.
 		doc, err := s.docs.Get(ctx, actor, r.DocumentID.String())
 		switch {
 		case err != nil:
 			p.Problem = "you can no longer read this page"
+			p.Document = KeeperPage{Title: "a page you can no longer read"}
+			p.Diff, p.Edits = "", nil
 		default:
 			p.CanApply = doc.Access.CanWrite
 			if _, _, err := markdown.ApplyEdits(doc.Content, p.Edits); err != nil {

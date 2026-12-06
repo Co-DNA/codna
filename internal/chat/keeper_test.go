@@ -330,3 +330,37 @@ func TestAKeeperWaitsWithoutABudgetAndReadsOnlyItsPersonsRaw(t *testing.T) {
 		t.Error("an agent account switched a keeper on")
 	}
 }
+
+// A proposal for a page the person has since lost says nothing of the page
+// as it is now: not its new title or address, nor what the change would do
+// to it. It can only be dropped.
+func TestAProposalForAPageSinceLostNamesNothingOfIt(t *testing.T) {
+	h := keeperSetup(t)
+	if _, err := h.chat.SetKeeperOn(ctx(), h.ana, true); err != nil {
+		t.Fatal(err)
+	}
+	h.prov.scripts = [][]string{says(choseTwo), says(wroteRefunds), says(wroteHandbook)}
+	if ran, err := h.chat.Keep(ctx(), h.ana.ID, nightAfter()); err != nil || !ran {
+		t.Fatalf("the night ran %v, %v", ran, err)
+	}
+	if err := sharing.New(st).Revoke(ctx(), h.ben, h.handbook.ID.String(), "ana@codna.test"); err != nil {
+		t.Fatal(err)
+	}
+	title := "Layoffs plan"
+	if _, err := h.docs.Update(ctx(), h.ben, h.handbook.ID.String(), document.UpdateInput{Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	held, err := h.chat.Proposals(ctx(), h.ana, 0)
+	if err != nil || len(held) != 2 {
+		t.Fatalf("held for ana: %+v, %v", held, err)
+	}
+	for _, p := range held {
+		if p.Document.Address == "wiki:billing/refunds" {
+			continue
+		}
+		if p.Problem == "" || p.Document.Address != "" || strings.Contains(p.Document.Title, "Layoffs") ||
+			p.Diff != "" || len(p.Edits) != 0 || p.CanApply {
+			t.Errorf("a proposal for a page ana lost: %+v", p)
+		}
+	}
+}

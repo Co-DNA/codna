@@ -291,6 +291,31 @@ func TestOnlyEditorsSeeEverySuggestion(t *testing.T) {
 	}
 }
 
+// Once someone can no longer read a page, their own suggestions on it leave
+// their list: it would name the page as it is now.
+func TestASuggestionOnAPageSinceLostLeavesTheList(t *testing.T) {
+	reset(t)
+	dana := newActor(t, "dana")
+	lee := newActor(t, "lee")
+	page := doc(t, dana, "ops", "Deploy", "# Deploy\n\nOne.\n")
+	shareWith(t, dana, page, lee.Email, domain.PermissionRead)
+	suggestEdit(t, lee, page, replace("One.", "1."), "Digits.")
+	if mine, _ := svc.MyEdits(ctx(), lee, 50); len(mine) != 1 {
+		t.Fatalf("lee's own before: %+v", mine)
+	}
+	if err := shares.Revoke(ctx(), dana, page.ID.String(), lee.Email); err != nil {
+		t.Fatal(err)
+	}
+	title := "Layoffs plan"
+	if _, err := docs.Update(ctx(), dana, page.ID.String(), document.UpdateInput{Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	mine, err := svc.MyEdits(ctx(), lee, 50)
+	if err != nil || len(mine) != 0 {
+		t.Errorf("lee's own after losing the page: %+v, %v", mine, err)
+	}
+}
+
 // An editor may suggest instead of editing: a routine runs as the person who
 // made it, and suggesting leaves the decision to a person.
 func TestAnEditorMaySuggestInsteadOfEditing(t *testing.T) {

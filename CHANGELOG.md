@@ -35,6 +35,8 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 - `/readyz` names a failed check as `unavailable` and logs why, and `/mcp` tells a client only
   that the identity provider could not be reached: neither answers with errors that name addresses
   inside the hosting network.
+- What you gave someone (`shared_with`), your keeper's proposals and your own suggested changes no
+  longer name a page you can no longer read, as it is now.
 
 ## 0.1.0 - 2026-12-06
 

@@ -193,35 +193,7 @@ func (s *Service) ListPage(ctx context.Context, actor domain.Actor, f ListFilter
 // just revoked would still hand over its title and a snippet. An id that no
 // longer exists is simply absent.
 func (s *Service) Readable(ctx context.Context, actor domain.Actor, docIDs []uuid.UUID) (map[uuid.UUID]bool, error) {
-	out := make(map[uuid.UUID]bool, len(docIDs))
-	if len(docIDs) == 0 {
-		return out, nil
-	}
-	rows, err := s.store.DocumentFactsByIDs(ctx, docIDs)
-	if err != nil {
-		return nil, fmt.Errorf("load documents: %w", err)
-	}
-	accessByDoc, err := s.accessFor(ctx, docIDs)
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		acc := accessByDoc[row.ID]
-		facts := domain.DocumentFacts{
-			ID:          row.ID,
-			Space:       domain.Space(row.Space),
-			Status:      domain.DocumentStatus(row.Status),
-			CreatedBy:   row.CreatedBy,
-			Deleted:     row.DeletedAt != nil,
-			Quarantined: row.QuarantinedAt != nil,
-			Grants:      acc.grants,
-			Sources:     acc.sources,
-		}
-		if domain.CanRead(actor, facts) {
-			out[row.ID] = true
-		}
-	}
-	return out, nil
+	return s.store.Readable(ctx, actor, docIDs)
 }
 
 // FoldersUnder lists the folder and every folder beneath it that holds a

@@ -839,9 +839,23 @@ func (s *Service) SharedWith(ctx context.Context, actor domain.Actor, principalR
 		return SharedWithResult{}, err
 	}
 
+	// A grant made as an editor stays on the page after the editor loses it;
+	// the answer names only pages the asker can still read.
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	readable, err := s.store.Readable(ctx, actor, ids)
+	if err != nil {
+		return SharedWithResult{}, err
+	}
+
 	var out []SharedDocument
 	index := map[uuid.UUID]int{}
 	for _, r := range rows {
+		if !readable[r.ID] {
+			continue
+		}
 		i, seen := index[r.ID]
 		if !seen {
 			i = len(out)
