@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -335,13 +336,26 @@ func (s *Service) poke() {
 	}
 }
 
+// guarded runs one import, turning a panic into its failure: an archive
+// made to trip a parser fails its import, where it would otherwise stop the
+// server, and be taken up again when it came back.
+func guarded(log *slog.Logger, id uuid.UUID, run func() error) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			log.Error("import stopped on a panic", "import_id", id, "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			err = fmt.Errorf("import %s: panic: %v", id, p)
+		}
+	}()
+	return run()
+}
+
 // errLeaseLost means another worker holds the import now.
 var errLeaseLost = errors.New("lease lost")
 
 func (s *Service) process(ctx context.Context, row sqlcgen.Import) {
 	j := &job{s: s, row: row, report: &Report{}, lastRenew: time.Now()}
 	// Its versions say they were imported (docs/adr/0033).
-	err := j.run(domain.WithVia(ctx, domain.ViaImport))
+	err := guarded(s.log, row.ID, func() error { return j.run(domain.WithVia(ctx, domain.ViaImport)) })
 	switch {
 	case ctx.Err() != nil:
 		// Shutting down. The lease runs out and the import resumes.

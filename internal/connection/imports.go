@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"runtime/debug"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -312,11 +313,25 @@ func (i *Importer) RunOnce(ctx context.Context) (int, error) {
 			return n, fmt.Errorf("take an import: %w", err)
 		}
 		n++
-		if err := i.make(ctx, row); err != nil {
+		if err := i.guarded(ctx, row, i.make); err != nil {
 			i.log.Error("import not recorded", "import", row.ID, "error", err)
 		}
 	}
 	return n, nil
+}
+
+// guarded makes one import with make, and records one that panicked as
+// failed: a file made to trip CoDNA fails its import, where it would
+// otherwise stop the server, and be taken up again when it came back.
+func (i *Importer) guarded(ctx context.Context, row sqlcgen.AutomationDelivery, make func(context.Context, sqlcgen.AutomationDelivery) error) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			i.log.Error("import stopped on a panic", "import", row.ID, "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			reason := "not made: it stopped on something CoDNA could not read"
+			err = i.store.FinishMediaImport(ctx, sqlcgen.FinishMediaImportParams{ID: row.ID, Status: StatusFailed, LastError: &reason})
+		}
+	}()
+	return make(ctx, row)
 }
 
 // make makes one import, and records how it went: the page it made, or why
