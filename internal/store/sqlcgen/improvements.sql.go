@@ -37,7 +37,8 @@ func (q *Queries) AgentAskAverage(ctx context.Context, arg AgentAskAverageParams
 }
 
 const automationAsksToTry = `-- name: AutomationAsksToTry :many
-SELECT m.id, m.model, m.prompt, m.documents, m.into_address, m.title, m.automation_name, m.cost_micros, m.document_id, m.created_at
+SELECT m.id, m.model, m.prompt, m.documents, m.into_address, m.title, m.automation_name, m.cost_micros, m.document_id, m.created_at,
+       m.sources, m.source_pages
 FROM model_asks m
 JOIN automations a ON a.id = m.automation_id AND a.owner_id = m.owner_id
 WHERE m.automation_id = $1 AND m.status = 'done' AND NOT m.preview AND m.prompt <> ''
@@ -60,6 +61,8 @@ type AutomationAsksToTryRow struct {
 	CostMicros     int64
 	DocumentID     *uuid.UUID
 	CreatedAt      time.Time
+	Sources        []uuid.UUID
+	SourcePages    []uuid.UUID
 }
 
 // An automation's asks that can be made again: done, not previews, and what
@@ -86,6 +89,8 @@ func (q *Queries) AutomationAsksToTry(ctx context.Context, arg AutomationAsksToT
 			&i.CostMicros,
 			&i.DocumentID,
 			&i.CreatedAt,
+			&i.Sources,
+			&i.SourcePages,
 		); err != nil {
 			return nil, err
 		}

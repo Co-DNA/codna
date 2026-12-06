@@ -318,6 +318,13 @@ func (s *Service) ImproveAgent(ctx context.Context, actor domain.Actor, ref stri
 			return "", err
 		}
 		s.finish(ctx, useID, run.status, run.reason)
+		var read []uuid.UUID
+		for _, p := range run.pages {
+			if id, err := uuid.Parse(p.DocumentID); err == nil {
+				read = append(read, id)
+			}
+		}
+		j.hold(nil, read)
 		if run.text == "" {
 			if run.reason == "" {
 				run.reason = "it wrote nothing"
@@ -460,7 +467,11 @@ func (s *Service) ImproveAutomation(ctx context.Context, actor domain.Actor, id 
 	for k, a := range asks {
 		j.prompts[k] = a.Prompt
 		j.model = a.Model
+		// Each ask is made again with what it was sent: the data its run had
+		// and the pages it was given, as its answer page was marked.
+		j.hold(a.Sources, append(slices.Clone(a.SourcePages), a.Documents...))
 	}
+	j.held.Automation = &auto.ID
 	pageID := t.page.ID
 	j.run = func(ctx context.Context, useID uuid.UUID, content string, ex ImproveExample) (string, error) {
 		a := asks[ex.Ask]
@@ -705,6 +716,40 @@ type improveJob struct {
 	// sentence saying what was suggested where.
 	reviewPage    *document.Document
 	suggestedLine string
+	// held is where the data the examples were run on came from: the
+	// connections and pages an automation's asks were sent, and the pages an
+	// agent read to answer. The review page quotes the answers, so it is
+	// marked with them (docs/adr/0038).
+	heldMu sync.Mutex
+	held   domain.Marks
+}
+
+// hold adds to where the review page's data came from.
+func (j *improveJob) hold(connections, pages []uuid.UUID) {
+	j.heldMu.Lock()
+	defer j.heldMu.Unlock()
+	for _, c := range connections {
+		if !slices.Contains(j.held.Connections, c) {
+			j.held.Connections = append(j.held.Connections, c)
+		}
+	}
+	for _, p := range pages {
+		if !slices.Contains(j.held.Pages, p) {
+			j.held.Pages = append(j.held.Pages, p)
+		}
+	}
+}
+
+// marked is ctx carrying where the review page's data came from, so the
+// page written with it is read only by those who may see that data.
+func (j *improveJob) marked(ctx context.Context) context.Context {
+	j.heldMu.Lock()
+	defer j.heldMu.Unlock()
+	m := domain.Marks{Automation: j.held.Automation, Connections: slices.Clone(j.held.Connections), Pages: slices.Clone(j.held.Pages)}
+	if m.Empty() {
+		return ctx
+	}
+	return domain.WithMarks(ctx, m)
 }
 
 // outcome is what one run of an example came to.
@@ -833,7 +878,7 @@ func (s *Service) improve(ctx context.Context, j *improveJob) {
 		}
 	}
 
-	review, err := s.writeReview(ctx, j, base, changes, &result, edits)
+	review, err := s.writeReview(j.marked(ctx), j, base, changes, &result, edits)
 	if err != nil {
 		fail("the review page could not be written: " + err.Error())
 		return
@@ -846,7 +891,7 @@ func (s *Service) improve(ctx context.Context, j *improveJob) {
 			// The review page said it was suggested: say what happened.
 			if j.suggestedLine != "" {
 				content := strings.Replace(review.Content, j.suggestedLine, "It could not be suggested: "+err.Error()+".", 1)
-				if d, err := s.docs.Update(ctx, j.starter, review.ID.String(), document.UpdateInput{Content: &content,
+				if d, err := s.docs.Update(j.marked(ctx), j.starter, review.ID.String(), document.UpdateInput{Content: &content,
 					ChangeSummary: "Improve could not suggest the change"}); err == nil {
 					review = d
 				}

@@ -51,7 +51,8 @@ FROM chat_uses WHERE agent_id = sqlc.arg(agent_id) AND purpose = 'chat' AND crea
 -- now: one made before a transfer was built from what its last owner could
 -- read, and stays theirs.
 -- name: AutomationAsksToTry :many
-SELECT m.id, m.model, m.prompt, m.documents, m.into_address, m.title, m.automation_name, m.cost_micros, m.document_id, m.created_at
+SELECT m.id, m.model, m.prompt, m.documents, m.into_address, m.title, m.automation_name, m.cost_micros, m.document_id, m.created_at,
+       m.sources, m.source_pages
 FROM model_asks m
 JOIN automations a ON a.id = m.automation_id AND a.owner_id = m.owner_id
 WHERE m.automation_id = sqlc.arg(automation_id) AND m.status = 'done' AND NOT m.preview AND m.prompt <> ''

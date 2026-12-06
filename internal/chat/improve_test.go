@@ -521,6 +521,74 @@ func TestAnAutomationsTemplateIsTriedOnItsPastAsks(t *testing.T) {
 	}
 }
 
+// The review page quotes answers made again from what an automation's asks
+// were sent, the data its runs got through a connection included: it is
+// marked with that connection as the asks' own answer pages were, so it
+// cannot be shared past the people the connection's owner allowed
+// (docs/adr/0038).
+func TestTheReviewPageHoldsWhatItsAsksHeld(t *testing.T) {
+	h := improveSetup(t, func(m, body string) string {
+		if m == "claude-opus-5-5" {
+			return `{"changes":[],"none":"The answers are fine."}`
+		}
+		return "# Margins\n\nMargin 31% on the warehouse figures."
+	})
+	template, err := h.docs.Create(ctx(), h.levan, document.CreateInput{Space: domain.SpaceWiki, Path: "reports", Title: "Margin report template",
+		Content: "# Margins\n\nStart with the margin.\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	autoID, connID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	if _, err := st.Pool().Exec(ctx(), `INSERT INTO automations (id, name, kind, schedule, script, script_hash, owner_id, model)
+		VALUES ($1, 'margin-report', 'schedule', '0 9 * * *', 'actions.ask(…)', '\x00', $2, $3)`, autoID, h.levan.ID, sonnet); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx(), `INSERT INTO connections (id, name, kind, url_sealed, host, owner_id)
+		VALUES ($1, 'warehouse', 'webhook', '\x00', 'warehouse.example.com', $2)`, connID, h.levan.ID); err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.Must(uuid.NewV7())
+	if _, err := st.CreateModelAsk(ctx(), sqlcgen.CreateModelAskParams{ID: id, AutomationID: &autoID, AutomationName: "margin-report",
+		OwnerID: h.levan.ID, Model: sonnet, Prompt: "Write the report. Warehouse margin: 31%.", Documents: []uuid.UUID{template.ID},
+		IntoAddress: "output:reports/margins", Title: "Margins", Sources: []uuid.UUID{connID}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.FinishModelAsk(ctx(), sqlcgen.FinishModelAskParams{ID: id, Status: model.StatusDone, Attempts: 1, TokensIn: 2000,
+		TokensOut: 300, CostMicros: 7000}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(ctx(), sqlcgen.SetSettingParams{Key: "automations.model", Value: "on"}); err != nil {
+		t.Fatal(err)
+	}
+	imp, err := h.chat.ImproveAutomation(ctx(), h.levan, autoID.String(), chat.ImproveInput{Examples: []chat.ImproveExample{{Ask: id.String()}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	imp = h.done(t, imp.ID)
+	if imp.Status != "done" || imp.Review == nil {
+		t.Fatalf("finished: %+v %+v", imp, imp.Result)
+	}
+	review, err := h.docs.Get(ctx(), h.levan, imp.Review.Address)
+	if err != nil || !strings.Contains(review.Content, "Margin 31%") {
+		t.Fatalf("the review page: %+v, %v", review, err)
+	}
+	var marked int
+	if err := st.Pool().QueryRow(ctx(), `SELECT count(*) FROM document_sources WHERE document_id = $1 AND connection_id = $2`,
+		review.ID, connID).Scan(&marked); err != nil || marked != 1 {
+		t.Fatalf("the review page is marked with the connection %d times, %v", marked, err)
+	}
+	// Shared with Ben, whom the connection's owner never let see its data,
+	// it stays closed to him.
+	if res, err := sharing.New(st).Share(ctx(), h.levan, sharing.ShareRequest{
+		DocumentRefs: []string{review.ID.String()}, Recipient: h.ben.Email, Permission: domain.PermissionRead,
+	}); err != nil || len(res.Granted) != 1 {
+		t.Fatalf("share the review page: %+v, %v", res, err)
+	}
+	if got, err := h.docs.Get(ctx(), h.ben, review.ID.String()); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("Ben reads the review page: %q, %v", got.Title, err)
+	}
+}
+
 // Management chooses the reviewing model among the chat's; the dearest is
 // the default.
 func TestManagementChoosesTheReviewingModel(t *testing.T) {

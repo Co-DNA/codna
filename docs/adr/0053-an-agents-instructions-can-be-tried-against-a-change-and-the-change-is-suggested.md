@@ -112,7 +112,11 @@ reviewing model.
 
 - **A review page in their `output`**, owned by them and private like any page they make. For each
   example it shows the answer as it is and with the change, side by side, with the comparison's
-  sentence. It names which example each part of the change came from.
+  sentence. It names which example each part of the change came from. The answers are made from
+  what the runs had, so the page carries the same connection-data marks as their answers did
+  ([0038](0038-a-connections-data-is-seen-by-whom-its-owner-shares-it-with.md)): an
+  automation's asks bring the connections and pages they were sent, an agent the pages it read.
+  Shared, it opens only for those who may see that data.
 - **A suggested edit on the page** (0024), made by the person who started it and saying it came
   from an improvement. Anyone who can edit the page accepts it in one step, or rejects it. The page
   does not change until someone accepts.
