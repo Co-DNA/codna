@@ -80,8 +80,9 @@ func TestActionsInOneRunBuildOnEachOther(t *testing.T) {
 	if strings.Join(got.Tags, ",") != "release,q4" {
 		t.Errorf("tags = %v, want both", got.Tags)
 	}
-	if unread, err := st.UnreadNotificationCount(ctx(), sam.ID); err != nil || unread == 0 {
-		t.Errorf("sam has %d unread (%v): the notification did not see the share made just before it", unread, err)
+	// Not the share's own notification: the automation's, about the page.
+	if got := notified(t, sam); len(got) != 1 || got[0]["subject_address"] != doc.Address.String() {
+		t.Errorf("sam was notified %v: the notification did not see the share made just before it", got)
 	}
 }
 

@@ -10,7 +10,14 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 
 ## Unreleased
 
-Nothing yet.
+### Fixed
+
+- An automation's `actions.notify` about a page reaches only those who can read it, and their inbox
+  links to the page; one that would reach nobody who can is refused, and the run's other actions
+  go ahead. Before, it reached everyone it named, without the page.
+- An automation that shares a page and then emails the people it shared with, in the same run,
+  reaches them; before, the email was refused as nobody it named could read the page. A share
+  earlier in the run counts for a notification too, and a dry run says the same.
 
 ## 0.1.0 - 2026-12-06
 

@@ -172,6 +172,43 @@ func TestAnEmailAboutADocumentGoesOnlyToThoseWhoCanReadIt(t *testing.T) {
 	}
 }
 
+// An email to those the run shares the page with first goes to them: the
+// share is made before it is sent. A dry run says so too.
+func TestAnEmailAfterAShareInTheSameRunGoesToThoseGivenThePage(t *testing.T) {
+	reset(t)
+	dana, erin := newActor(t, "dana"), newActor(t, "erin")
+	group(t, "ops", erin)
+	doc := newDoc(t, dana, "Runbook")
+	r, conns, srv := emailing(t, true)
+	a := register(t, dana, automation.Input{Script: `export default function ({ doc, actions }) {
+		actions.email('group:ops', 'Before the share', 'See ' + doc.address)
+		actions.share('group:ops', 'read')
+		actions.email('group:ops', 'After the share', 'See ' + doc.address)
+	}`})
+
+	res, err := r.RunNow(ctx(), a, automation.ManualRun{Document: doc.ID.String(), DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acts := res.Outcomes[0].Actions
+	if acts[0].WouldApply || !strings.Contains(acts[0].Reason, "can read") || !acts[1].WouldApply ||
+		!acts[2].WouldApply || !strings.Contains(string(acts[2].Payload), erin.Email) {
+		t.Errorf("dry run = %+v", acts)
+	}
+
+	run, err := r.Run(ctx(), a, automation.Trigger{Type: "document.updated", At: time.Now().UTC(), Document: &doc, Actor: &dana})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Status != automation.StatusOK || run.Actions[0].Applied || !run.Actions[1].Applied || !run.Actions[2].Applied {
+		t.Fatalf("run = %s (%s), actions %+v", run.Status, run.Error, run.Actions)
+	}
+	sendAll(t, conns, srv)
+	if sent := srv.Messages(); len(sent) != 1 || !strings.Contains(sent[0].To[0], erin.Email) || sent[0].Header("Subject") != "After the share" {
+		t.Errorf("sent %+v, want erin emailed once, after the share", sent)
+	}
+}
+
 // What cannot be sent is refused, and the run's other actions go ahead:
 // email switched off, a missing subject, nobody by that address, someone who
 // left, and the automation's daily limit.

@@ -518,8 +518,8 @@ func recordedInputs(answers map[string]connection.Answer) json.RawMessage {
 // applied: the document it targets, whether the owner may do it, and whether
 // whoever it names is there. A non-empty reason is a refusal.
 //
-// t is what this run's earlier actions took of its limits, and grows by this
-// one's.
+// t is what this run's earlier actions took of its limits and whom their
+// shares let read, and grows by this one's.
 func (r *Runner) vet(
 	ctx context.Context, owner domain.Actor, a Automation, trigger Trigger, action sandbox.Action, t *tally,
 ) (vetted, string) {
@@ -598,7 +598,7 @@ func (r *Runner) vet(
 		t.imports++
 		return vetted{imp: &queuedImport{conn: conn, imp: imp, step: trigger.Step + 1, depth: trigger.Depth}}, ""
 	case "email":
-		to, reason := r.emailTo(ctx, owner, a, trigger, action, &t.emailed)
+		to, reason := r.emailTo(ctx, owner, a, trigger, action, t)
 		return vetted{to: to}, reason
 	case "write":
 		if action.Drawing != "" {
@@ -653,10 +653,46 @@ func (r *Runner) vet(
 			return vetted{}, fmt.Sprintf("%s did not share %s with %s, so cannot take it back", owner.Email, doc.Address, action.Principal)
 		}
 	}
-	if reason := r.reachable(ctx, owner, action); reason != "" {
+	if reason := r.reachable(ctx, owner, action, doc, t); reason != "" {
 		return vetted{}, reason
 	}
+	if action.Type == "share" {
+		r.willRead(ctx, doc, action.Principal, t)
+	}
 	return vetted{doc: doc}, ""
+}
+
+// willRead notes whom a share lets read its document, for the actions after
+// it in the run: they are checked before the share is made.
+func (r *Runner) willRead(ctx context.Context, doc *document.Document, ref string, t *tally) {
+	principal, err := r.sharing.ResolvePrincipal(ctx, ref)
+	if err != nil {
+		return
+	}
+	// Everyone has no member rows: it is every active person.
+	people := []uuid.UUID{uuid.Nil}
+	if principal.Type != domain.PrincipalGroup || principal.Label != "everyone" {
+		if people, err = r.sharing.ExpandPrincipal(ctx, principal); err != nil {
+			return
+		}
+	}
+	if t.shared == nil {
+		t.shared = map[uuid.UUID]map[uuid.UUID]bool{}
+	}
+	if t.shared[doc.ID] == nil {
+		t.shared[doc.ID] = map[uuid.UUID]bool{}
+	}
+	for _, id := range people {
+		t.shared[doc.ID][id] = true
+	}
+}
+
+// mayRead says whether this person can read the document by the time the
+// run's notifications and emails go: they can now, or a share earlier in
+// the run gives it to them.
+func (r *Runner) mayRead(ctx context.Context, id uuid.UUID, doc *document.Document, t *tally) bool {
+	shared := t.shared[doc.ID]
+	return shared[uuid.Nil] || shared[id] || r.visibleTo(ctx, id, doc.ID.String())
 }
 
 // vetted is what an action that may go ahead resolved to: the page it acts
@@ -716,7 +752,8 @@ type queuedImport struct {
 }
 
 // tally is what a run's actions have taken of its limits so far: whom its
-// emails go to, which the automation's daily limit counts, and its asks.
+// emails go to, which the automation's daily limit counts, its asks, and
+// whom its shares let read.
 type tally struct {
 	emailed int
 	asks    int
@@ -724,6 +761,10 @@ type tally struct {
 	// called are the connections this run calls, so the first call to each
 	// carries the event that makes them.
 	called map[uuid.UUID]bool
+	// shared is whom the run's shares so far let read which document
+	// (document -> people; uuid.Nil is everyone), so a notification or email
+	// to someone the run is about to share with is not refused.
+	shared map[uuid.UUID]map[uuid.UUID]bool
 	// state is the automation's state as this run's changes so far leave it
 	// (docs/adr/0029), to hold it within MaxStateBytes.
 	state map[string]json.RawMessage
@@ -843,16 +884,18 @@ type alreadyDone string
 
 func (d alreadyDone) Error() string { return string(d) }
 
-// subject resolves which document an action targets.
+// subject resolves which document an action targets: the one it names, as
+// the owner sees it, or the run's. A notification is about one when the run
+// has one, and needs none.
 func (r *Runner) subject(
 	ctx context.Context, owner domain.Actor, trigger Trigger, action sandbox.Action,
 ) (*document.Document, error) {
-	if !actionNeedsDocument(action.Type) {
+	if !actionNeedsDocument(action.Type) && action.Type != "notify" {
 		return nil, nil
 	}
 	ref := action.Document
 	if ref == "" {
-		if trigger.Document == nil {
+		if trigger.Document == nil && action.Type != "notify" {
 			return nil, errors.New(
 				"this action needs a document, and a scheduled run has no subject: pass { document: ref }")
 		}
@@ -893,11 +936,6 @@ func (r *Runner) permitted(owner domain.Actor, action sandbox.Action, doc *docum
 	return ""
 }
 
-// reachable refuses an action naming someone who is not there to receive it:
-// nobody by that address, or a group with nobody in it. That is the commonest
-// reason a script "does nothing", and it is the script's mistake, not a
-// failure of the run -- so it is refused here, before the transaction, and
-// the other actions go ahead.
 // sends is what a post will send its connection, as its record says it: the
 // body, which for Slack wraps a string, not the payload as the script gave it.
 // An email's is whom it goes to. Any other action keeps what it had.
@@ -1316,9 +1354,11 @@ func (r *Runner) callTo(ctx context.Context, owner domain.Actor, action sandbox.
 // off or without mail settings, a subject or body it will not take, nobody to
 // send it to, or the automation's daily limit. "me" is the owner; a group is
 // each of its members who is an active person, and Everyone is every one.
-// A run with a subject document emails only those who can read it.
+// A run with a subject document emails only those who can read it, or whom
+// a share earlier in the run lets read it. t is what the run's earlier
+// actions took, and grows by this one's recipients.
 func (r *Runner) emailTo(
-	ctx context.Context, owner domain.Actor, a Automation, trigger Trigger, action sandbox.Action, emailed *int,
+	ctx context.Context, owner domain.Actor, a Automation, trigger Trigger, action sandbox.Action, t *tally,
 ) ([]connection.Recipient, string) {
 	if r.conns == nil {
 		return nil, "this server does not send email"
@@ -1377,7 +1417,9 @@ func (r *Runner) emailTo(
 		}
 		// An email about a document goes only to those who can read it, as a
 		// notification does: anyone else would learn of it from their inbox.
-		if doc != nil && !r.visibleTo(ctx, id, doc.ID.String()) {
+		// Someone an earlier share gives it to can read it once the run
+		// commits, which is when the email is sent.
+		if doc != nil && !r.mayRead(ctx, id, doc, t) {
 			continue
 		}
 		to = append(to, connection.Recipient{ID: u.ID, Name: u.Name, Address: u.Email})
@@ -1396,25 +1438,28 @@ func (r *Runner) emailTo(
 	if err != nil {
 		return nil, "could not count the emails it sent today"
 	}
-	planned := 0
-	if emailed != nil {
-		planned = *emailed
-	}
-	if sent+planned+len(to) > connection.MaxEmailsPerDay {
+	if sent+t.emailed+len(to) > connection.MaxEmailsPerDay {
 		return nil, fmt.Sprintf("an automation sends at most %d emails a day: this one sent %d in the last 24 hours, and this would send %d more",
-			connection.MaxEmailsPerDay, sent, planned+len(to))
+			connection.MaxEmailsPerDay, sent, t.emailed+len(to))
 	}
-	if emailed != nil {
-		*emailed += len(to)
-	}
+	t.emailed += len(to)
 	return to, ""
 }
 
-func (r *Runner) reachable(ctx context.Context, owner domain.Actor, action sandbox.Action) string {
+// reachable refuses an action naming someone who is not there to receive it:
+// nobody by that address, a group with nobody in it, or a notification about
+// a document none of them can read. That is the commonest reason a script
+// "does nothing", and it is the script's mistake, not a failure of the run --
+// so it is refused here, before the transaction, and the other actions go
+// ahead.
+func (r *Runner) reachable(
+	ctx context.Context, owner domain.Actor, action sandbox.Action, doc *document.Document, t *tally,
+) string {
 	ref := action.Principal
 	switch action.Type {
 	case "share", "unshare":
 	case "notify":
+		// The owner can read the run's document: it was resolved as them.
 		if ref == "" || ref == "me" {
 			return ""
 		}
@@ -1435,7 +1480,17 @@ func (r *Runner) reachable(ctx context.Context, owner domain.Actor, action sandb
 	if len(members) == 0 {
 		return fmt.Sprintf("%s has no members to notify", ref)
 	}
-	return ""
+	if doc == nil {
+		return ""
+	}
+	// notify skips anyone who cannot read it, so with none who can it would
+	// be recorded as applied and reach nobody.
+	for _, id := range members {
+		if r.mayRead(ctx, id, doc, t) {
+			return ""
+		}
+	}
+	return fmt.Sprintf("nobody %s names can read %s", ref, doc.Address)
 }
 
 func (r *Runner) perform(

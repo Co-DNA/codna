@@ -282,6 +282,9 @@ actions.putQuestion({ to, text, answers, draft, not, due, data }, { then })  // 
 ```
 
 Actions default to the subject document; an explicit `{ document: ref }` targets another.
+A notification about a document reaches only those who can read it, and their inbox links to the
+page; one that would reach nobody who can is refused. Those a share earlier in the run gives the
+page to count.
 
 ### Writing a page
 
@@ -1069,8 +1072,9 @@ An email is checked with the rest of a run's actions and refused like any other,
 email switched off, a subject or body it will not take, nobody by that name, or nobody left to send
 it to. A group's members who have left, and agents, are skipped. When the run has a document —
 its subject, or one given as `{ document: ref }` — only those who can read it are emailed, as with
-`notify`. An automation sends **at most 100 emails a day** across its runs, counting each
-recipient; a run that would go over is refused that email.
+`notify`; those a share earlier in the run gives it to count. An automation sends **at most 100
+emails a day** across its runs, counting each recipient; a run that would go over is refused that
+email.
 
 Once the run commits, the outbox sends one message to each recipient, from `CODNA_MAIL_FROM`
 named as "CODNA_ORG_NAME via CoDNA", with the automation's owner as Reply-To and a footer naming the
