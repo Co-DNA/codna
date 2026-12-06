@@ -487,15 +487,10 @@ func serve(ctx context.Context, args []string) error {
 		checkCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 
-		checks := map[string]string{"postgres": "ok", "typesense": "ok"}
-		ready := true
-
-		if err := st.Pool().Ping(checkCtx); err != nil {
-			checks["postgres"], ready = err.Error(), false
-		}
-		if err := pingTypesense(checkCtx, cfg); err != nil {
-			checks["typesense"], ready = err.Error(), false
-		}
+		ready, checks := readyChecks(checkCtx, log, map[string]func(context.Context) error{
+			"postgres":  st.Pool().Ping,
+			"typesense": func(ctx context.Context) error { return pingTypesense(ctx, cfg) },
+		})
 
 		body := map[string]any{"ready": ready, "checks": checks}
 		// A healthy Postgres and Typesense do not mean derived state is
@@ -966,4 +961,20 @@ func workspaceName(cfg *config.Config) string {
 		return u.Hostname()
 	}
 	return "CoDNA"
+}
+
+// readyChecks runs readiness's checks and answers each "ok" or
+// "unavailable". The reason one failed is logged, not answered: /readyz is
+// open to anyone who reaches the instance, and a database's error names
+// addresses and accounts inside the hosting network.
+func readyChecks(ctx context.Context, log *slog.Logger, checks map[string]func(context.Context) error) (bool, map[string]string) {
+	ready, out := true, make(map[string]string, len(checks))
+	for name, check := range checks {
+		out[name] = "ok"
+		if err := check(ctx); err != nil {
+			out[name], ready = "unavailable", false
+			log.Warn("not ready", "check", name, "error", err)
+		}
+	}
+	return ready, out
 }

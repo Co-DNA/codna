@@ -397,8 +397,10 @@ func (s *Server) verifyToken(ctx context.Context, token string, r *http.Request)
 			return nil, fmt.Errorf("%w: %v", auth.ErrInvalidToken, err)
 		}
 		// Anything else -- a misconfigured or unreachable identity provider --
-		// is genuinely a server-side fault and should read as one.
-		return nil, err
+		// is genuinely a server-side fault and should read as one. The client
+		// is told only that: the reason, logged above, can name addresses
+		// inside the hosting network.
+		return nil, errors.New("the identity provider could not be reached; try again shortly")
 	}
 	// A person's run at the unattended address writes as an agent would
 	// (docs/adr/0060); an agent is held to that wherever it connects.

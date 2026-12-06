@@ -320,7 +320,8 @@ Unauthenticated, for the platform:
 - `GET /healthz` — liveness. Checks only that the process is up. It deliberately
   does not check Postgres: a database blip should not cause every pod to restart.
 - `GET /readyz` — readiness. Checks Postgres and Typesense, so a pod that cannot
-  serve is pulled from the Service instead of returning errors.
+  serve is pulled from the Service instead of returning errors. A failed check
+  reads `unavailable`; why it failed is in the log.
 - `GET /version` — the running build and the organisation name.
 
 For management — a management token, or `codna status` and `codna events` on

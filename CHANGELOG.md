@@ -32,6 +32,9 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
   that adds to `X-Forwarded-For` is counted under its own address. Unset, nothing changes.
 - A PDF is read in a process of its own, stopped if it runs past its time: a malformed PDF that
   never finishes fails with a reason instead of holding a core of the server.
+- `/readyz` names a failed check as `unavailable` and logs why, and `/mcp` tells a client only
+  that the identity provider could not be reached: neither answers with errors that name addresses
+  inside the hosting network.
 
 ## 0.1.0 - 2026-12-06
 
