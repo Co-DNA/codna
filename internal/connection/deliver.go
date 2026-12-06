@@ -132,6 +132,18 @@ func (d *Deliverer) Handle(ctx context.Context, ev outbox.Event) error {
 	if row.Status != StatusQueued {
 		return nil
 	}
+	if row.ConnectionID != nil {
+		why, err := d.svc.stillUsable(ctx, row.AutomationID, *row.ConnectionID)
+		if err != nil {
+			return err
+		}
+		if why != "" {
+			reason := "not sent: " + why
+			return d.store.FinishDelivery(ctx, sqlcgen.FinishDeliveryParams{
+				ID: row.ID, Status: StatusFailed, Attempts: ev.Attempts, LastError: &reason,
+			})
+		}
+	}
 	return d.post(ctx, ev, row.ConnectionID, row.Payload, sink{
 		finish: func(status string, reason, link *string) error {
 			return d.store.FinishDelivery(ctx, sqlcgen.FinishDeliveryParams{
@@ -460,4 +472,41 @@ func Public(ip net.IP) bool {
 		}
 	}
 	return true
+}
+
+// stillUsable says why the owner of the automation whose run queued a post,
+// a call or an import may no longer use its connection, or "" when they
+// still may. The run checked when it queued the work; between then and the
+// outbox carrying it out the connection may have been unshared from them,
+// or they or its owner may have left, and the work goes out on their right
+// to it.
+func (s *Service) stillUsable(ctx context.Context, automationID, connID uuid.UUID) (string, error) {
+	auto, err := s.store.GetAutomation(ctx, automationID)
+	if store.IsNotFound(err) {
+		return "its automation is gone", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the automation: %w", err)
+	}
+	owner, err := s.store.GetUser(ctx, auto.OwnerID)
+	if err != nil && !store.IsNotFound(err) {
+		return "", fmt.Errorf("read the automation's owner: %w", err)
+	}
+	if err != nil || !owner.IsActive {
+		return "its automation's owner has left", nil
+	}
+	all, err := s.forPerson(ctx, auto.OwnerID)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range all {
+		if c.ID != connID {
+			continue
+		}
+		if c.Owner != nil && !c.Owner.Active {
+			return fmt.Sprintf("its connection stopped when %s left", c.Owner.Email), nil
+		}
+		return "", nil
+	}
+	return "its connection is no longer the automation owner's, nor shared with them to use", nil
 }

@@ -935,3 +935,72 @@ func TestWhatUsesAConnectionIsCountedByWhoseItIs(t *testing.T) {
 		t.Errorf("the removal's audit = %v, want 3 automations, 2 on", details)
 	}
 }
+
+// A post goes out on its automation owner's right to the connection, as it
+// stands when the post is sent: a connection unshared from them after the
+// run queued the post sends nothing, and the post says why.
+func TestAPostWaitsOnTheOwnersRightToItsConnection(t *testing.T) {
+	reset(t)
+	on(t)
+	members(t)
+	sh := withSharing(t)
+	dana, erin := person(t, "dana"), person(t, "erin")
+	rcv := &receiver{}
+	server := httptest.NewServer(rcv)
+	defer server.Close()
+
+	box, _ := secrets.New(key)
+	sealed, _ := box.Seal([]byte(server.URL + "/hook"))
+	if _, err := st.CreateConnection(ctx(), sqlcgen.CreateConnectionParams{
+		ID: domain.NewID(), Name: "ads", Kind: connection.KindWebhook, UrlSealed: sealed, Host: "127.0.0.1",
+		Enabled: true, OwnerID: &dana.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sh.Share(ctx(), dana, "ads", erin.Email, ""); err != nil {
+		t.Fatal(err)
+	}
+	conn, reason := sh.Usable(ctx(), erin, "ads")
+	if reason != "" {
+		t.Fatalf("erin's ads: %s", reason)
+	}
+	auto, err := st.CreateAutomation(ctx(), sqlcgen.CreateAutomationParams{
+		ID: domain.NewID(), Name: "posts", Kind: sqlcgen.AutomationKindEvent,
+		TriggerEvents: []string{"document.created"}, Scope: []byte(`{}`), Timezone: "UTC",
+		Script: "export default function () {}", ScriptHash: []byte("x"), OwnerID: erin.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := connection.Queue(ctx(), st.Queries, auto.ID, domain.NewID(), 0, conn, json.RawMessage(`{"text":"spend"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sh.Unshare(ctx(), dana, "ads", erin.Email); err != nil {
+		t.Fatal(err)
+	}
+
+	events, err := st.ClaimEvents(ctx(), sqlcgen.ClaimEventsParams{
+		MaxAttempts: 10, BatchSize: 10, WorkerID: ptr("test"), Lease: outboxLease(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := connection.NewDeliverer(st, sh, connection.WithPrivateAddresses())
+	handled := 0
+	for _, e := range events {
+		if e.EventType != connection.EventDelivery {
+			continue
+		}
+		handled++
+		if err := d.Handle(ctx(), outbox.Event{ID: e.ID, Type: e.EventType, SubjectID: e.SubjectID, Attempts: e.Attempts}); err != nil {
+			t.Fatal(err)
+		}
+		row, _ := st.GetDelivery(ctx(), *e.SubjectID)
+		if row.Status != connection.StatusFailed || row.LastError == nil || !strings.Contains(*row.LastError, "no longer") {
+			t.Errorf("delivery after the unshare = %s, %v", row.Status, deref(row.LastError))
+		}
+	}
+	if handled != 1 || len(rcv.bodies) != 0 {
+		t.Errorf("handled %d deliveries; sent %v after the connection was unshared", handled, rcv.bodies)
+	}
+}

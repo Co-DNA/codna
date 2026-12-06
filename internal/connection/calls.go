@@ -390,6 +390,14 @@ func (d *Deliverer) calls(ctx context.Context, ev outbox.Event) error {
 				stopped = "not made: " + openFailed(err)
 			case !conn.Enabled:
 				stopped = "not made: its connection was switched off before it was"
+			default:
+				why, err := d.svc.stillUsable(ctx, c.AutomationID, p.ConnectionID)
+				if err != nil {
+					return err
+				}
+				if why != "" {
+					stopped = "not made: " + why
+				}
 			}
 			opened = true
 			if stopped != "" {

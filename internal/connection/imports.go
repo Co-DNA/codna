@@ -394,8 +394,12 @@ func (i *Importer) make(ctx context.Context, row sqlcgen.AutomationDelivery) err
 	if err != nil {
 		return fail("not made: its automation is gone", nil)
 	}
-	if owner, err := i.store.GetUser(ctx, auto.OwnerID); err != nil || !owner.IsActive {
-		return fail("not made: its automation's owner has left", nil)
+	why, err := i.svc.stillUsable(ctx, row.AutomationID, *row.ConnectionID)
+	if err != nil {
+		return err
+	}
+	if why != "" {
+		return fail("not made: "+why, nil)
 	}
 	where, err := joinCall(t.url, deref(row.Path))
 	if err != nil {
