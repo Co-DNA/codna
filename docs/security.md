@@ -33,7 +33,8 @@ and a nonce) or, on an instance without one, with a password. An identity is mat
 provider's issuer and subject, never on an email address.
 
 - A session is a random value kept only as a hash, in a cookie no other host can set
-  (`__Host-codna_session` over HTTPS). It ends when the person signs out, changes their password or
+  (`__Host-codna_session` over HTTPS; the sign-in's short-lived cookie is `__Host-codna_sso`, so
+  another host cannot hand a browser a sign-in it started itself). It ends when the person signs out, changes their password or
   is deactivated, and otherwise after `CODNA_SESSION_TTL` (two weeks unless set).
 - Passwords are hashed with argon2id. Failed sign-ins to one account are held back whatever
   address they come from, and a wrong email and a wrong password answer alike.

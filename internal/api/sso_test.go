@@ -307,3 +307,30 @@ func TestSSOIsOffWithoutAWebClient(t *testing.T) {
 		t.Error("SSORoutes should be nil when no web client is configured")
 	}
 }
+
+// Over HTTPS the sign-in's own cookie is a __Host- cookie for the whole of
+// this host, as the session's is: the browser keeps it only Secure, with no
+// Domain, so another host under the same parent domain cannot set one in its
+// place and have this browser finish a sign-in it started.
+func TestSSOFlowCookieIsForThisHostOnly(t *testing.T) {
+	setupSSO(t, false)
+	server := api.New(api.Config{
+		Auth: authSvc, People: people.New(st), SecureCookies: true,
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Instance: api.Instance{ID: "test-instance-id", OrgName: "Acme", PublicURL: srv.URL},
+		SSO:      &api.SSOConfig{ClientID: webClient, PublicURL: srv.URL, Key: []byte(strings.Repeat("s", 32))},
+	})
+	rec := httptest.NewRecorder()
+	server.SSORoutes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/auth/sso", nil))
+	if rec.Code != http.StatusFound {
+		t.Fatalf("start: status %d", rec.Code)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("set %d cookies, want 1", len(cookies))
+	}
+	c := cookies[0]
+	if c.Name != "__Host-codna_sso" || !c.Secure || c.Path != "/" || c.Domain != "" || !c.HttpOnly {
+		t.Errorf("flow cookie = %s, want __Host-codna_sso, Secure, HttpOnly, Path=/, no Domain", c.String())
+	}
+}

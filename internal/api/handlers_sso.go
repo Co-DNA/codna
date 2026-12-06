@@ -44,10 +44,15 @@ type SSOConfig struct {
 }
 
 const (
-	ssoCookieName = "codna_sso"
-	ssoCookiePath = "/auth"
-	ssoFlowTTL    = 10 * time.Minute
-	ssoExchange   = 15 * time.Second
+	// The flow's cookie is named as the session's is: over HTTPS the __Host-
+	// prefix has the browser take it only Secure, for this host, with no
+	// Domain, so a page on another host under the same parent domain cannot
+	// put a flow of its own choosing in its place.
+	ssoCookieName       = "codna_sso"
+	secureSSOCookieName = "__Host-codna_sso"
+	ssoCookiePath       = "/"
+	ssoFlowTTL          = 10 * time.Minute
+	ssoExchange         = 15 * time.Second
 )
 
 // ssoFlow is what one browser's sign-in has to remember between leaving for
@@ -103,7 +108,7 @@ func (s *Server) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 		Expires:  time.Now().Add(ssoFlowTTL),
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name: ssoCookieName, Value: s.sealFlow(flow), Path: ssoCookiePath,
+		Name: s.ssoCookie(), Value: s.sealFlow(flow), Path: ssoCookiePath,
 		Expires: flow.Expires, HttpOnly: true, Secure: s.secureCookies,
 		// Lax is what lets the cookie come back on the provider's top-level
 		// redirect to /auth/callback; Strict would drop it there.
@@ -119,7 +124,7 @@ func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 	flow, ok := s.openFlow(r)
 	// One attempt per flow, whatever happens next.
 	http.SetCookie(w, &http.Cookie{
-		Name: ssoCookieName, Value: "", Path: ssoCookiePath, Expires: time.Unix(0, 0), MaxAge: -1,
+		Name: s.ssoCookie(), Value: "", Path: ssoCookiePath, Expires: time.Unix(0, 0), MaxAge: -1,
 		HttpOnly: true, Secure: s.secureCookies, SameSite: http.SameSiteLaxMode,
 	})
 	if !ok {
@@ -227,6 +232,15 @@ func randomToken() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
+// ssoCookie is the flow cookie's name over HTTPS or plain HTTP, where
+// browsers refuse a __Host- cookie.
+func (s *Server) ssoCookie() string {
+	if s.secureCookies {
+		return secureSSOCookieName
+	}
+	return ssoCookieName
+}
+
 // sealFlow and openFlow keep the flow in a cookie, signed so a browser cannot
 // choose its own state or verifier. Nothing in it is secret from the browser
 // that started the flow; the signature is what matters.
@@ -237,7 +251,7 @@ func (s *Server) sealFlow(f ssoFlow) string {
 }
 
 func (s *Server) openFlow(r *http.Request) (ssoFlow, bool) {
-	cookie, err := r.Cookie(ssoCookieName)
+	cookie, err := r.Cookie(s.ssoCookie())
 	if err != nil {
 		return ssoFlow{}, false
 	}

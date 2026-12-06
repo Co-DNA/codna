@@ -59,8 +59,8 @@ What CoDNA defends, and what it deliberately trusts. The rules are in
   itself.
 - **Other origins are not trusted, including other hosts under the same domain.** The API accepts a
   write from a browser only when it comes from the instance's own pages (`Sec-Fetch-Site`, or
-  `Origin`), and over HTTPS the session cookie is `__Host-codna_session`, which no other host can
-  set or overwrite. Instances hosted side by side under one parent domain cannot drive one another
+  `Origin`), and over HTTPS the session cookie is `__Host-codna_session` and the sign-in's own
+  cookie `__Host-codna_sso`, which no other host can set or overwrite. Instances hosted side by side under one parent domain cannot drive one another
   through a signed-in person's browser.
 - **The identity provider is trusted** to say who someone is. Accounts are matched on
   `(issuer, subject)`, never on email, and with `CODNA_OIDC_AUTO_PROVISION` on, every account the
