@@ -804,6 +804,38 @@ func TestRevokeAndRecentGrants(t *testing.T) {
 // given to them by name: a page shared with Everyone, and for a person a page
 // shared with a group they are in. Found 2026-10-14: a preview for a person
 // suggested pages shared with Everyone, which they could already open.
+// "What was I given?" names only pages the person may read: a page holding
+// a connection's data they may not see is not theirs to read, and its title
+// is not theirs to have, though the page itself was shared with them.
+func TestRecentGrantsKeepTheConnectionDataRule(t *testing.T) {
+	reset(t)
+	author := newActor(t, "author")
+	dana := newActor(t, "dana")
+	conn := domain.NewID()
+	if _, err := st.Pool().Exec(ctx(), `INSERT INTO connections (id, name, kind, url_sealed, host, owner_id)
+		VALUES ($1, 'warehouse', 'webhook', '\x00', 'warehouse.example.com', $2)`, conn, author.ID); err != nil {
+		t.Fatal(err)
+	}
+	plain := newDoc(t, author, "Plain")
+	marked, err := docs.Create(domain.WithMarks(ctx(), domain.Marks{Connections: []uuid.UUID{conn}}), author,
+		document.CreateInput{Space: domain.SpaceWiki, Title: "Warehouse figures", Content: "# Figures\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Share(ctx(), author, sharing.ShareRequest{
+		DocumentRefs: []string{plain.ID.String(), marked.ID.String()}, Recipient: dana.Email,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	recent, err := svc.RecentGrants(ctx(), dana, time.Now().Add(-time.Hour), 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recent) != 1 || recent[0].Document.Title != "Plain" {
+		t.Errorf("recent = %+v, want only Plain", recent)
+	}
+}
+
 func TestPreviewCountsWhatReachesTheRecipient(t *testing.T) {
 	reset(t)
 	author := newActor(t, "author")

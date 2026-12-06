@@ -3,6 +3,9 @@ package search_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -93,5 +96,33 @@ func TestTheSearcherFailsClosedWhenItCannotConfirm(t *testing.T) {
 	searcher := search.NewSearcher(client, gate{err: errors.New("database down")}, nil)
 	if res, err := searcher.Search(ctx, domain.Actor{ID: dave}, search.Query{Text: "*", PerPage: 50}); err == nil {
 		t.Fatalf("search answered %v without confirming", ids(res))
+	}
+}
+
+// noFolders is a gate for an instance where no folder holds a page.
+type noFolders struct{ gate }
+
+func (noFolders) FoldersUnder(context.Context, string) ([]string, error) { return nil, nil }
+
+// A search within a folder that holds nothing still asks the index, as one
+// within a folder of pages the actor cannot read does: answering at once
+// would say, by how long it took, which folders exist.
+func TestASearchInAFolderThatHoldsNothingStillAsksTheIndex(t *testing.T) {
+	var asked atomic.Int32
+	index := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"results":[{"found":0,"hits":[],"facet_counts":[]}]}`))
+	}))
+	t.Cleanup(index.Close)
+	c := search.New(search.Config{URL: index.URL, APIKey: "k", Alias: "codna_nofolders"})
+	searcher := search.NewSearcher(c, noFolders{}, nil)
+	res, _ := searcher.Search(context.Background(), domain.Actor{ID: uuid.New()},
+		search.Query{Text: "salaries", Path: "hr/payroll", PerPage: 10})
+	if asked.Load() == 0 {
+		t.Error("the index was not asked")
+	}
+	if res != nil && len(res.Hits) != 0 {
+		t.Errorf("hits in a folder that holds nothing: %+v", res.Hits)
 	}
 }

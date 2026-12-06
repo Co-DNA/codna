@@ -955,9 +955,22 @@ func (s *Service) RecentGrants(ctx context.Context, actor domain.Actor, since ti
 	if err != nil {
 		return nil, fmt.Errorf("recent grants: %w", err)
 	}
+	// A grant is not the whole of reading: a page holding a connection's
+	// data the actor may not see is not theirs to read, nor to have named.
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.DocumentID)
+	}
+	readable, err := s.store.Readable(ctx, actor, ids)
+	if err != nil {
+		return nil, err
+	}
 
 	out := make([]RecentGrant, 0, len(rows))
 	for _, r := range rows {
+		if !readable[r.DocumentID] {
+			continue
+		}
 		g := RecentGrant{
 			Document: Target{
 				ID:      r.DocumentID,

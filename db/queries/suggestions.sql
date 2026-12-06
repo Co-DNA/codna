@@ -41,7 +41,9 @@ tag_overlap AS (
     WHERE v.tags && s.tags
 ),
 co_cited AS (
-    -- Documents that link to the source, and what else they link to.
+    -- Documents that link to the source, and what else they link to. Only
+    -- citing documents the actor can read count: a count made of pages they
+    -- cannot see would say those pages exist and what they link to.
     SELECT other.target_id AS id, count(DISTINCT other.source_id)::int AS citations
     FROM document_links mine
     JOIN document_links other
@@ -49,6 +51,7 @@ co_cited AS (
      AND other.target_id IS NOT NULL
      AND other.target_id <> sqlc.arg(source_id)
     WHERE mine.target_id = sqlc.arg(source_id)
+      AND mine.source_id IN (SELECT id FROM visible)
       AND mine.state IN ('resolved', 'stale_text')
       AND other.state IN ('resolved', 'stale_text')
     GROUP BY other.target_id

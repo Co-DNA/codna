@@ -182,6 +182,37 @@ func TestCandidatesAreLimitedToWhatTheActorCanSee(t *testing.T) {
 	}
 }
 
+// Co-citation counts only the citing pages the actor can read: a count made
+// of a page they cannot see would say it exists and what it links to.
+func TestCoCitationsCountOnlyPagesTheActorCanSee(t *testing.T) {
+	reset(t)
+	dana := newActor(t, "dana")
+	sam := newActor(t, "sam")
+
+	deploy := doc(t, dana, "ops", "Deploy", "# Deploy\n")
+	rota := doc(t, dana, "ops", "Pager Rota", "# Pager Rota\n")
+	shareWith(t, dana, deploy, sam.Email, domain.PermissionRead)
+	shareWith(t, dana, rota, sam.Email, domain.PermissionRead)
+	doc(t, sam, "ops", "Sam's Incident Notes", "# Notes\n\n"+
+		"Before you [deploy](deploy.md), check the [rota](pager-rota.md).\n")
+	drain(t)
+
+	got, err := svc.Candidates(ctx(), dana, deploy.ID.String(), 10)
+	if err != nil {
+		t.Fatalf("candidates: %v", err)
+	}
+	for _, c := range got {
+		if c.CoCitations != 0 {
+			t.Errorf("%s counts %d co-citation(s) from a page dana cannot read", c.Title, c.CoCitations)
+		}
+	}
+	// Sam, who can read his own page, sees what it says.
+	mine, err := svc.Candidates(ctx(), sam, deploy.ID.String(), 10)
+	if err != nil || !contains(titles(mine), "Pager Rota") {
+		t.Errorf("sam's candidates: %v, %v", titles(mine), err)
+	}
+}
+
 func TestCandidatesSkipWhatIsAlreadyLinked(t *testing.T) {
 	reset(t)
 	dana := newActor(t, "dana")

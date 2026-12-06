@@ -58,7 +58,11 @@ func (s *Searcher) Search(ctx context.Context, actor domain.Actor, q Query) (*Re
 			return nil, err
 		}
 		if len(paths) == 0 {
-			return &Result{}, nil // nothing lives in that folder
+			// Nothing lives in that folder. It is searched all the same, so
+			// the answer takes as long as one for a folder that holds pages
+			// the actor cannot read: how long it took says nothing of whether
+			// the folder exists.
+			paths = []string{q.Path}
 		}
 		q.Paths = paths
 	}
