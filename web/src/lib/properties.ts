@@ -102,14 +102,19 @@ function isScalar(value: unknown): boolean {
   return value === null || ['string', 'number', 'boolean'].includes(typeof value);
 }
 
-const EMAIL = /^[^\s@<>()[\]]+@[^\s@<>()[\]]+\.[^\s@<>()[\]]+$/;
+// The domain is labels with no dot in them, joined by dots: a pattern that
+// let a dot be in a label or between them would try every way of splitting a
+// long value, and a page's frontmatter could hold one that froze the tab.
+const EMAIL = /^[^\s@<>()[\]]+@[^\s@<>()[\].]+(?:\.[^\s@<>()[\].]+)+$/;
+/** An address is at most 254 characters (RFC 5321); a longer value is text. */
+const MAX_EMAIL = 254;
 const URL_ALONE = /^https?:\/\/[^\s<>]+$/i;
 
 /** An email or a web address standing alone; anything else is text, which
  *  may have links in it. */
 function stringKind(value: string): 'email' | 'url' | 'text' {
   const text = value.trim();
-  if (EMAIL.test(text)) return 'email';
+  if (text.length <= MAX_EMAIL && EMAIL.test(text)) return 'email';
   if (URL_ALONE.test(text)) return 'url';
   return 'text';
 }

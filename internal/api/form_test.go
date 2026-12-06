@@ -270,3 +270,25 @@ func TestTheAPIIsNotLoadedAsAPicture(t *testing.T) {
 		t.Errorf("%d reads; the table looks wrong", reads)
 	}
 }
+
+// What the API answers, found or refused, is kept by no cache: a shared
+// computer's browser, or a proxy, would otherwise hold one person's pages
+// for the next.
+func TestTheAPIsAnswersAreNotKept(t *testing.T) {
+	setup(t)
+	dana := personClient(t, "dana@acme.test", "Dana")
+	for _, path := range []string{"/api/auth/me", "/api/documents", "/api/documents/" + uuid.NewString()} {
+		req, err := http.NewRequest("GET", srv.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := dana.http.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+			t.Errorf("GET %s (%d): Cache-Control %q, want no-store", path, resp.StatusCode, got)
+		}
+	}
+}

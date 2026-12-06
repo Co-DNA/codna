@@ -48,6 +48,17 @@ describe('propertyRows', () => {
     expect(email.value).toEqual({ html: '<a href="mailto:ana@evex.ge">ana@evex.ge</a>' });
   });
 
+  it('reads a long value made to look almost like an email at once, as no email', () => {
+    const value = 'a@' + 'b.'.repeat(20000) + '@';
+    const started = performance.now();
+    const [row] = propertyRows({ contact: value }, 'wiki', at);
+    expect(performance.now() - started).toBeLessThan(100);
+    expect(row.kind).not.toBe('email');
+    // Every dot in a label's place, and an address at the most an address may be, are still emails.
+    const [dotted, longest] = propertyRows({ a: 'a.b@mail.evex.ge', b: 'a@' + 'b'.repeat(248) + '.ge' }, 'wiki', at);
+    expect([dotted.kind, longest.kind]).toEqual(['email', 'email']);
+  });
+
   it('gives a list its items, a check its state, and a date as written beside it', () => {
     const [list, check, date] = propertyRows({ roles: ['cto', '', 'founder'], active: false, when: '2026-11-10' }, 'wiki', at);
     expect(list.items).toEqual([{ text: 'cto' }, { text: 'founder' }]);

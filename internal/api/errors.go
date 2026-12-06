@@ -98,6 +98,11 @@ func classify(err error) (status int, code, message string) {
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	// What the API answers is one person's view of the knowledge base, and
+	// is not kept by the browser or anything between: a shared computer's
+	// cache, or a proxy, would otherwise hold pages its next user may not
+	// read.
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	if body != nil {
 		_ = json.NewEncoder(w).Encode(body)
