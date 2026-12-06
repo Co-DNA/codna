@@ -623,7 +623,7 @@ func (s *Server) Routes() http.Handler {
 		if costly[rt.pattern] {
 			h = s.limitPerson(h)
 		}
-		mux.Handle(rt.pattern, s.notFromAForm(rt.pattern, s.guard(rt.class, h)))
+		mux.Handle(rt.pattern, s.notLoadedInAPage(rt.pattern, s.notFromAForm(rt.pattern, s.guard(rt.class, h))))
 	}
 	return chain(mux,
 		recoverPanic(s.log),

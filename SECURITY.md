@@ -97,6 +97,12 @@ it. A page therefore draws:
 - **none of the marks the app writes for itself** (`data-…` attributes saying "this is the page's own
   file", "this is a link to another page"): the app acts on them, so they are taken off what arrives
   and written again by the renderer.
+- **no picture, sound or video from the instance's own addresses** but the page's own files: an
+  image pointed at the API would have every reader's browser call it, signed in as them, on opening
+  the page. The API holds to the same rule whatever drew the request: a read the browser makes to
+  draw something (its `Sec-Fetch-Dest` is an image, a sound, a frame) is refused, except on the
+  routes the web UI itself loads that way: page files, dashboards' drawings, recordings and the
+  pieces read aloud.
 
 The API does not rest on that. Every route that changes something takes, from a caller with no
 `Authorization` header, only the bodies the web UI sends: `application/json`; `multipart/form-data`

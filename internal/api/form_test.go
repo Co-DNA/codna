@@ -211,3 +211,62 @@ func TestEveryWriteRefusesAFormsBody(t *testing.T) {
 		t.Errorf("%d upload routes among %d writes; the table looks wrong", uploads, writes)
 	}
 }
+
+// A page is drawn at this origin, so a picture or a sound in one pointed at
+// the API has each reader's browser call it, signed in. A read the browser
+// makes to draw something is refused, except on the routes the web app
+// itself loads that way; the app's own fetches, and links followed, pass.
+func TestTheAPIIsNotLoadedAsAPicture(t *testing.T) {
+	setup(t)
+	dana := personClient(t, "dana@acme.test", "Dana")
+	drawn := func(path, dest string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequest("GET", srv.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Sec-Fetch-Dest", dest)
+		resp, err := dana.http.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var decoded map[string]any
+		raw, _ := io.ReadAll(resp.Body)
+		_ = json.Unmarshal(raw, &decoded)
+		return resp.StatusCode, errMessage(decoded)
+	}
+	const refusal = "not loaded as a picture"
+	embedded := map[string]bool{
+		"GET /api/files/{path...}": true, "GET /api/dashboards/{path...}": true, "GET /api/documents/{id}/recording": true,
+		"GET /api/documents/{id}/speech/{n}": true, "GET /api/chat/messages/{id}/speech/{n}": true,
+	}
+	reads := 0
+	for pattern := range api.New(api.Config{}).RouteClasses() {
+		method, path, _ := strings.Cut(pattern, " ")
+		if method != "GET" {
+			continue
+		}
+		reads++
+		path = strings.NewReplacer("{id}", uuid.NewString(), "{version}", "1", "{path...}", "wiki/x.files/y.png",
+			"{ref}", "x", "{name}", "x", "{n}", "1", "{address...}", "wiki:x").Replace(path)
+		for _, dest := range []string{"image", "audio", "video", "iframe", "style"} {
+			status, msg := drawn(path, dest)
+			refused := status == http.StatusForbidden && strings.Contains(msg, refusal)
+			if embedded[pattern] && refused {
+				t.Errorf("%s as %s: refused, but the web app loads it so", pattern, dest)
+			}
+			if !embedded[pattern] && !refused {
+				t.Errorf("%s as %s: %d %q, want it refused", pattern, dest, status, msg)
+			}
+		}
+		for _, dest := range []string{"empty", "document", ""} {
+			if _, msg := drawn(path, dest); strings.Contains(msg, refusal) {
+				t.Errorf("%s as %q: refused: %q", pattern, dest, msg)
+			}
+		}
+	}
+	if reads < 80 {
+		t.Errorf("%d reads; the table looks wrong", reads)
+	}
+}

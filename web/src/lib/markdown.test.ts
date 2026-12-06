@@ -121,6 +121,43 @@ describe('images and files in reading', () => {
   });
 });
 
+describe('a page loads nothing from this site but its own files', () => {
+  // Drawn at this origin, a picture or a sound pointed at the API would have
+  // each reader's browser call it, signed in, on opening the page.
+  const render = async (body: string) => {
+    const { renderMarkdown } = await import('./markdown');
+    return new DOMParser().parseFromString(renderMarkdown(body, 'wiki:engineering/onboarding').html, 'text/html');
+  };
+  const here = window.location.origin;
+
+  it('shows an image of this site\'s API as its caption, and keeps the page\'s own file', async () => {
+    const doc = await render(`![export](${here}/api/me/export?spaces=wiki)\n\n![map](onboarding.files/map.png)\n\n![a picture](https://elsewhere.example/p.png)\n`);
+    const srcs = Array.from(doc.querySelectorAll('img')).map((i) => i.getAttribute('src'));
+    expect(srcs).toEqual(['/api/files/wiki/engineering/onboarding.files/map.png', 'https://elsewhere.example/p.png']);
+    expect(doc.querySelector('.img-missing')?.textContent).toBe('export');
+  });
+
+  it('takes the address off a sound, a video, a source, a poster, a srcset and a background of this site', async () => {
+    const doc = await render([
+      '<audio src="/api/documents/x/speech/1"></audio>',
+      `<video src="${here}/api/connections/c/oauth/start" poster="/api/me/export"></video>`,
+      '<video><source src="/api/documents/x/speech/2"></video>',
+      `<img src="https://elsewhere.example/a.png" srcset="${here}/api/me/export 2x">`,
+      '<table background="/api/me/export"><tr><td>x</td></tr></table>',
+    ].join('\n\n'));
+    const html = doc.body.innerHTML;
+    expect(html).not.toContain('/api/documents/x/speech');
+    expect(html).not.toContain('/api/me/export');
+    expect(html).not.toContain('/oauth/start');
+    expect(doc.querySelector('img')?.getAttribute('src')).toBe('https://elsewhere.example/a.png');
+  });
+
+  it('leaves a sound on another site alone', async () => {
+    const doc = await render('<audio src="https://elsewhere.example/a.mp3"></audio>');
+    expect(doc.querySelector('audio')?.getAttribute('src')).toBe('https://elsewhere.example/a.mp3');
+  });
+});
+
 describe('text nobody has read yet loads nothing from another site', () => {
   const render = async (body: string) => {
     const { renderMarkdown } = await import('./markdown');

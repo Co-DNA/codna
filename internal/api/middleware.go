@@ -100,6 +100,43 @@ func (s *Server) notFromAForm(pattern string, next http.Handler) http.Handler {
 	})
 }
 
+// loadedInAPage is the reads the web app itself has the browser load as a
+// picture, a sound or a frame: a page's files, a dashboard's drawing, a
+// recording, and the pieces of a page or an answer read aloud.
+var loadedInAPage = map[string]bool{
+	"GET /api/files/{path...}":               true,
+	"GET /api/dashboards/{path...}":          true,
+	"GET /api/documents/{id}/recording":      true,
+	"GET /api/documents/{id}/speech/{n}":     true,
+	"GET /api/chat/messages/{id}/speech/{n}": true,
+}
+
+// notLoadedInAPage refuses a read the browser makes to draw something, a
+// picture, a sound, a frame or a stylesheet, unless the web app loads that
+// route so itself. A page is drawn at this origin, so an image in one that
+// points at the API has each reader's browser call it, signed in, on opening
+// the page. The renderer takes such images out of pages; this holds the API
+// to it whatever drew the request. A browser says what a request is for in
+// Sec-Fetch-Dest: "empty" for the app's own fetches, "document" for a link
+// followed. A request that does not say is let through, as a browser's from
+// before the header, or a tool's.
+func (s *Server) notLoadedInAPage(pattern string, next http.Handler) http.Handler {
+	if loadedInAPage[pattern] {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			switch r.Header.Get("Sec-Fetch-Dest") {
+			case "", "empty", "document":
+			default:
+				s.fail(w, r, fmt.Errorf("this address is not loaded as a picture, a sound or a frame: %w", domain.ErrForbidden))
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // formType is a Content-Type header's media type, lower-cased, read the
 // lenient way a browser's own would never need: whatever stands before the
 // first ";".

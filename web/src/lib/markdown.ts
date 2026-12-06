@@ -164,6 +164,7 @@ export function renderMarkdown(body: string, sourceAddress: string, options: Ren
   const dashboards = markDashboards(doc, source);
   const sheets = markDatasets(doc, body.replace(/\r\n?/g, '\n'), dashboards > 0);
   rewriteImages(doc, source);
+  holdOwnLoads(doc);
   if (options.noRemoteLoads) holdRemoteLoads(doc);
   const headings = anchorHeadings(doc);
   const diagrams = markDiagrams(doc);
@@ -172,6 +173,47 @@ export function renderMarkdown(body: string, sourceAddress: string, options: Ren
   frameTables(doc);
   const codeLanguages = collectLanguages(doc);
   return { html: doc.body.innerHTML, headings, codeLanguages, diagrams, dashboards, sheets };
+}
+
+/** Whether an address a page would load from is this instance's own, and not
+ *  one of the page files it serves: a picture or a sound there is fetched as
+ *  the reader, signed in, the moment the page is drawn. */
+function ownLoad(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value.trim(), window.location.href);
+  } catch {
+    return false;
+  }
+  return url.origin === window.location.origin && !/^\/api\/files\//.test(url.pathname);
+}
+
+/** Takes out what a page would load from this instance itself, other than
+ *  its own files: an image, a sound or a video pointed at one of the API's
+ *  addresses would have every reader's browser call it, signed in as them,
+ *  just by opening the page. An image becomes its caption; the other ways
+ *  of loading lose the address. */
+function holdOwnLoads(doc: Document) {
+  for (const el of Array.from(doc.querySelectorAll('[src], [srcset], [poster], [background]'))) {
+    const src = el.getAttribute('src');
+    if (src !== null && ownLoad(src) && !(el.tagName === 'IMG' && el.getAttribute('data-file') === 'true')) {
+      if (el.tagName === 'IMG') {
+        const caption = doc.createElement('span');
+        caption.className = 'img-missing';
+        caption.textContent = el.getAttribute('alt') || 'Image';
+        caption.title = 'An image from this site’s own addresses is not loaded in a page';
+        el.replaceWith(caption);
+        continue;
+      }
+      el.removeAttribute('src');
+    }
+    for (const attr of ['poster', 'background']) {
+      const value = el.getAttribute(attr);
+      if (value !== null && ownLoad(value)) el.removeAttribute(attr);
+    }
+    const set = el.getAttribute('srcset');
+    if (set !== null && set.split(',').some((c) => ownLoad(c.trim().split(/\s+/)[0] ?? ''))) el.removeAttribute('srcset');
+  }
 }
 
 /** Takes out what the browser would fetch from another site while drawing

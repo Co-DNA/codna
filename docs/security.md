@@ -185,6 +185,9 @@ page as hostile. `SECURITY.md` in the repository gives the policy line by line.
   and only as built, no plugins, no framing by another site.
 - The API takes a change from a browser only when it comes from the instance's own pages, and
   only in the kinds of body the web app sends, never those a form or a link can.
+- A page loads no picture or sound from the instance's own addresses but its own files, and the
+  API refuses a read a browser makes to draw something, except the few the web app loads that way,
+  so opening a page never has the reader call the API without knowing.
 - A file opened on its own runs nothing: its type is fixed at upload, SVG is refused, and it is
   served sandboxed ([files.md](files.md#over-http)).
 - A dashboard's drawing is the one page file whose script runs. It runs in a sandboxed frame with
