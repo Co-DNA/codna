@@ -17,6 +17,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -436,7 +437,12 @@ func (s *Service) prepare(ctx context.Context, in Input) (prepared, error) {
 	}
 	excluded := map[uuid.UUID]bool{}
 	for _, ref := range in.Not {
+		// An address that is nobody's excludes nobody: refusing it would
+		// tell the asker which addresses are accounts.
 		u, err := s.person(ctx, ref, false)
+		if errors.Is(err, errNoPerson) {
+			continue
+		}
 		if err != nil {
 			return p, err
 		}
@@ -567,17 +573,25 @@ func (s *Service) person(ctx context.Context, ref string, active bool) (sqlcgen.
 		return sqlcgen.User{}, domain.Invalid("%q is not a person's email", ref)
 	}
 	u, err := s.store.GetUserByEmail(ctx, email)
-	if store.IsNotFound(err) {
-		return sqlcgen.User{}, domain.Invalid("no person with email %s", email)
-	}
-	if err != nil {
+	if err != nil && !store.IsNotFound(err) {
 		return sqlcgen.User{}, fmt.Errorf("find %s: %w", email, err)
 	}
-	if active && !u.IsActive {
-		return sqlcgen.User{}, domain.Invalid("%s is deactivated, and could not answer", u.Email)
+	// Nobody's address and a switched-off account's are refused alike: which
+	// it is, is not the asker's to learn.
+	if err != nil || (active && !u.IsActive) {
+		return sqlcgen.User{}, noPerson{domain.Invalid("%s is not someone here who could answer", email)}
 	}
 	return u, nil
 }
+
+// errNoPerson is an address that reaches nobody who could answer; noPerson
+// is that, refused as invalid.
+var errNoPerson = errors.New("no one to answer")
+
+type noPerson struct{ error }
+
+func (e noPerson) Unwrap() error      { return e.error }
+func (noPerson) Is(target error) bool { return target == errNoPerson }
 
 // withinLimits refuses a question its asker has too many waiting for: in
 // all, or to one of the people and groups it is put to.

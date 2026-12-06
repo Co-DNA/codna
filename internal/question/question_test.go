@@ -260,6 +260,34 @@ func TestAQuestionIsCheckedBeforeItIsPut(t *testing.T) {
 	}
 }
 
+// A question put to an address refuses nobody's and a switched-off
+// account's in the same words, and an address in its "not" list that is
+// nobody's excludes nobody: asking is not a way to learn which addresses are
+// accounts, or which are switched off.
+func TestAQuestionSaysNothingOfWhoIsBehindAnAddress(t *testing.T) {
+	reset(t)
+	dana, nino, gone := person(t, "dana"), person(t, "nino"), person(t, "gone")
+	if _, err := st.SetUserActive(ctx(), sqlcgen.SetUserActiveParams{ID: gone.ID, IsActive: false}); err != nil {
+		t.Fatal(err)
+	}
+	answer := func(addr string) string {
+		t.Helper()
+		_, err := svc.Put(ctx(), dana, approval(addr), nil)
+		if !errors.Is(err, domain.ErrInvalid) {
+			t.Fatalf("a question to %s: %v", addr, err)
+		}
+		return strings.ReplaceAll(err.Error(), addr, "ADDRESS")
+	}
+	if nobody, off := answer("nobody@codna.test"), answer(gone.Email); nobody != off {
+		t.Errorf("the answers differ:\n  no account:   %s\n  switched off: %s", nobody, off)
+	}
+	in := approval(nino.Email)
+	in.Not = []string{"nobody@codna.test"}
+	if _, err := svc.Put(ctx(), dana, in, nil); err != nil {
+		t.Errorf("a \"not\" naming nobody's address: %v", err)
+	}
+}
+
 func TestAQuestionIsSeenByItsAskerAndThoseItReachedOnly(t *testing.T) {
 	reset(t)
 	dana, nino, sam := person(t, "dana"), person(t, "nino"), person(t, "sam")

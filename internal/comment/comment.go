@@ -666,16 +666,16 @@ func (s *Service) mentions(ctx context.Context, actor domain.Actor, doc document
 		if err != nil {
 			return nil, err
 		}
+		// A person or agent who is not here, is switched off, or cannot read
+		// the page is refused in the same words: which of those it is is not
+		// the commenter's to learn from a mention.
+		if !group && (len(users) == 0 || !users[0].IsActive || !s.canRead(ctx, users[0], doc)) {
+			return nil, domain.Invalid("a mention of %s would reach nobody who can read %s: share the page with them first", ref, doc.Address)
+		}
 		reached := 0
 		for _, u := range users {
-			if !u.IsActive {
+			if !u.IsActive || !s.canRead(ctx, u, doc) {
 				continue
-			}
-			if !s.canRead(ctx, u, doc) {
-				if group {
-					continue
-				}
-				return nil, domain.Invalid("%s cannot read %s, so a mention would not reach them: share the page first", ref, doc.Address)
 			}
 			reached++
 			if seen[u.ID] {
@@ -718,7 +718,7 @@ func (s *Service) resolve(ctx context.Context, ref string) ([]sqlcgen.User, bool
 	case strings.HasPrefix(lower, "agent:"):
 		a, err := s.store.GetAgentBySlug(ctx, strings.TrimPrefix(lower, "agent:"))
 		if store.IsNotFound(err) {
-			return nil, false, domain.Invalid("no agent %q to mention", ref)
+			return nil, false, nil
 		}
 		if err != nil {
 			return nil, false, fmt.Errorf("find %s: %w", ref, err)
@@ -731,7 +731,7 @@ func (s *Service) resolve(ctx context.Context, ref string) ([]sqlcgen.User, bool
 	}
 	u, err := s.store.GetUserByEmail(ctx, ref)
 	if store.IsNotFound(err) {
-		return nil, false, domain.Invalid("nobody with email %s to mention", ref)
+		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("find %s: %w", ref, err)

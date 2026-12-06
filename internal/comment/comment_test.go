@@ -232,6 +232,31 @@ func TestWhoMayResolveDeleteAndChangeWhat(t *testing.T) {
 	}
 }
 
+// A mention that would reach nobody is refused in the same words whether
+// the address is nobody's, a switched-off account's or that of someone who
+// cannot read the page: a comment box is not a way to ask which.
+func TestAMentionSaysNothingOfWhoIsBehindAnAddress(t *testing.T) {
+	reset(t)
+	dana, eve, gone := person(t, "dana"), person(t, "eve"), person(t, "gone")
+	d := page(t, dana, runbook)
+	share(t, dana, d, gone.Email, domain.PermissionRead)
+	if _, err := st.SetUserActive(ctx(), sqlcgen.SetUserActiveParams{ID: gone.ID, IsActive: false}); err != nil {
+		t.Fatal(err)
+	}
+	answer := func(addr string) string {
+		t.Helper()
+		_, err := svc.Open(ctx(), dana, d.ID.String(), comment.OpenInput{Body: "@" + addr + " please look"})
+		if !errors.Is(err, domain.ErrInvalid) {
+			t.Fatalf("a mention of %s: %v", addr, err)
+		}
+		return strings.ReplaceAll(err.Error(), addr, "ADDRESS")
+	}
+	nobody, cannot, off := answer("nobody@codna.test"), answer(eve.Email), answer(gone.Email)
+	if nobody != cannot || cannot != off {
+		t.Errorf("the answers differ:\n  no account:   %s\n  cannot read:  %s\n  switched off: %s", nobody, cannot, off)
+	}
+}
+
 func TestSomeoneWhoCannotReadThePageSeesNoCommentsAndCannotBeMentioned(t *testing.T) {
 	reset(t)
 	dana, sam, eve := person(t, "dana"), person(t, "sam"), person(t, "eve")
@@ -252,7 +277,7 @@ func TestSomeoneWhoCannotReadThePageSeesNoCommentsAndCannotBeMentioned(t *testin
 		t.Fatalf("eve replied: %v", err)
 	}
 	_, _, err = svc.Reply(ctx(), dana, th.ID, "and @eve@codna.test?")
-	if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "cannot read") {
+	if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "would reach nobody who can read") {
 		t.Fatalf("a mention of someone who cannot read: %v", err)
 	}
 	// Sam's reply tells the opener; nobody is told of their own.

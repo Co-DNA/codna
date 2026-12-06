@@ -172,7 +172,7 @@ func TestAScriptsQuestionIsRefusedWithItsReasonAndTheRestApplies(t *testing.T) {
 	if len(run.Actions) != 15 {
 		t.Fatalf("actions: %d", len(run.Actions))
 	}
-	for i, want := range []string{"no person with email", "give the answers", "a question needs"} {
+	for i, want := range []string{"is not someone here who could answer", "give the answers", "a question needs"} {
 		if run.Actions[i].Applied || !strings.Contains(run.Actions[i].Reason, want) {
 			t.Errorf("action %d: %+v, want refused with %q", i, run.Actions[i], want)
 		}

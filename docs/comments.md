@@ -53,7 +53,9 @@ open, says so, and can still be answered and resolved. CoDNA does not guess wher
   page first.
 - New comments, replies and resolutions reach every open tab of the page live.
 - `@someone@example.com` or `@group:slug` in a comment tells them in their inbox, if they can read
-  the page; a mention of someone who cannot is refused, since commenting shares nothing. Whoever
+  the page; a mention that would reach nobody who can read it is refused, since commenting shares
+  nothing, in the same words whether the address is nobody's, a switched-off account's or someone's
+  without access. Whoever
   opened a thread is told when someone replies to it or resolves it.
 
 ## Over MCP and in automations

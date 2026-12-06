@@ -10,7 +10,8 @@ and the answer goes back unchanged to whoever asked. The decision is
 
 - **Who it is for:** people by email and groups (`group:support-leads`), up to 20. Not Everyone, and
   not agents. `not` names people who may not answer even in a group it is put to: whoever started
-  the work, for four eyes.
+  the work, for four eyes. An address that is nobody's, or a switched-off account's, is refused in
+  the same words; in `not`, an address that is nobody's is passed over.
 - **What is being decided:** the text, in markdown, with links to the pages it rests on. Asking
   shares nothing: each person opens a link with their own access.
 - **A draft,** if there is a thing to approve, such as a letter or an SMS. An answer marked
