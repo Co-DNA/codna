@@ -23,6 +23,8 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 
 - Improve's review page carries the connection-data marks of what its runs had, so shared, it opens
   only for people who may see that data.
+- `codna export --as`, `codna import` and `codna ingest` are recorded in the management audit
+  (`export.as`, `import.as`, `ingest.as`), naming the person they acted as.
 
 ## 0.1.0 - 2026-12-06
 

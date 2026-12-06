@@ -212,7 +212,8 @@ page as hostile. `SECURITY.md` in the repository gives the policy line by line.
   alone goes at once: their chat conversations and its memory of them, and the voices they named
   in recordings.
 - **Export.** A person can export everything they can read as markdown ([export.md](export.md)).
-  `codna export --all` on the host exports everything, and each run is in the audit.
+  `codna export --all` on the host exports everything, and each run is in the audit, as is each
+  run on the host that exports, imports or ingests as a named person.
 
 ## Limits and abuse
 

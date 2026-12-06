@@ -234,8 +234,10 @@ One of `--as` and `--all` is required on export, and which one is recorded in th
 is the one read in CoDNA that no permission bounds. It exists only as a command on the host, because
 whoever can run it there already holds the database; no API call, and no token, can make it. Each
 run is recorded in the management audit as `export.all`, with how much it wrote. An
-`--as` export prints a line saying it is one person's slice, because an export that quietly
-contained one person's slice would be mistaken for a backup at exactly the wrong moment.
+`--as` export is recorded too, as `export.as` naming the person, and so is each `import`
+(`import.as`). An `--as` export prints a line saying it is one person's slice, because an export
+that quietly contained one person's slice would be mistaken for a backup at exactly the wrong
+moment.
 
 Originals from `raw` are written beside their conversions, except when the original *is* markdown —
 pasted text, or an uploaded `.md`. Copying those would write two near-identical files, and `import`

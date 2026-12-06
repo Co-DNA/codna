@@ -814,7 +814,8 @@ else, because whoever can run them already holds the database:
 `codna bootstrap` makes the first person — a person like any other, who reads what they own and
 what is shared with them, and runs nothing — and, with `--service-token`, a management token.
 `codna ingest`, `codna import` and `codna export --as` act as a named, active person, never as
-management.
+management. Each run that wrote or exported something is still in the management audit, as
+`ingest.as`, `import.as` or `export.as`, naming the person: whoever runs them can act as anyone.
 
 ### Passwords
 
@@ -853,7 +854,8 @@ as the change — among them `user.create`, `user.activate`, `user.deactivate`, 
 `user.sign_out`, `user.transfer`, `group.create`, `group.update`, `group.delete`,
 `group.member_add`, `group.member_remove`, `token.create`, `token.revoke`, `event.retry`,
 `document.unshare`, `document.quarantine` and `document.release` — and one for every
-`codna export --all` (`export.all`). Each records `via` (`token` or `cli`), the token, the ids it
+`codna export --all` (`export.all`) and every run on the host that acts as a person
+(`export.as`, `import.as`, `ingest.as`). Each records `via` (`token` or `cli`), the token, the ids it
 touched, a few details such as the email a person was created with or a quarantine's reason, and,
 for an API call, the request id. Never content. Management reads it with `GET /api/manage/audit`,
 newest first, filtered by `user`, `document` or `action` and paged with `before`.

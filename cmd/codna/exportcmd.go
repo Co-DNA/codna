@@ -97,21 +97,21 @@ func exportTree(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	details := map[string]any{
+		"documents": result.Documents, "revisions": result.Revisions,
+		"spaces": *spaces, "include_deleted": *includeDeleted,
+	}
 	if *all {
 		// The one read nothing bounds is on the record: who can run this
 		// already holds the database, but a complete copy leaving it is
 		// still worth a line in the management audit.
 		if err := st.Tx(ctx, func(q *sqlcgen.Queries) error {
-			return audit.Record(ctx, q, actor, audit.Entry{
-				Action: "export.all",
-				Details: map[string]any{
-					"documents": result.Documents, "revisions": result.Revisions,
-					"spaces": *spaces, "include_deleted": *includeDeleted,
-				},
-			})
+			return audit.Record(ctx, q, actor, audit.Entry{Action: "export.all", Details: details})
 		}); err != nil {
 			return fmt.Errorf("the export is written, but recording it failed: %w", err)
 		}
+	} else if err := recordActingAs(ctx, st, "export.as", actor, details); err != nil {
+		return fmt.Errorf("the export is written, but recording it failed: %w", err)
 	}
 
 	abs, _ := filepath.Abs(result.Root)
@@ -183,6 +183,13 @@ func importTree(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if !*dryRun {
+		if err := recordActingAs(ctx, st, "import.as", actor, map[string]any{
+			"created": len(result.Created), "updated": len(result.Updated), "files": len(result.Files),
+		}); err != nil {
+			return fmt.Errorf("the import is written, but recording it failed: %w", err)
+		}
+	}
 
 	verb := ""
 	if *dryRun {
@@ -213,6 +220,17 @@ func importTree(ctx context.Context, args []string) error {
 		fmt.Println("\nLinks and search are updated by the outbox worker; run `codna serve` if it is not running.")
 	}
 	return nil
+}
+
+// recordActingAs puts a run on the host that acted as a person in the
+// management audit, as management via the command line, naming the person:
+// whoever runs it can read or write as anyone, and each time is on the
+// record, as `export --all` is.
+func recordActingAs(ctx context.Context, st *store.Store, action string, person domain.Actor, details map[string]any) error {
+	id := person.ID
+	return st.Tx(ctx, func(q *sqlcgen.Queries) error {
+		return audit.Record(ctx, q, cliManagement, audit.Entry{Action: action, User: &id, Details: details})
+	})
 }
 
 func splitCSV(s string) []string {

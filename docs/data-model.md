@@ -216,7 +216,9 @@ written in the transaction that makes the change, so a change and its record com
 at all. `action` has no CHECK on purpose: an audit log must never fail to record. Break-glass
 (`document.unshare`, `document.quarantine`, `document.release`) fills `target_document_id`; a
 transfer (`user.transfer`) names the person who left in `target_user_id`; and every
-`codna export --all` on the host adds a row too, `export.all`, with what it wrote. What people do
+`codna export --all` on the host adds a row too, `export.all`, with what it wrote, and so does
+each `export --as`, `import --as` and `ingest --as` that exported or wrote something
+(`export.as`, `import.as`, `ingest.as`), naming the person in `target_user_id`. What people do
 to their own connections ([adr/0025](adr/0025-people-own-connections.md)) is recorded here too, made
 `via = 'person'` with who they are in `details.by`, since it changes where the instance's data may go.
 

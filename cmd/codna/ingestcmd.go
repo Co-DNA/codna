@@ -110,6 +110,18 @@ func ingestDir(ctx context.Context, args []string) error {
 
 	var ingested, skipped int
 	var failures []string
+	// Each run that filed something is in the management audit, an
+	// interrupted one too.
+	defer func() {
+		if ingested == 0 {
+			return
+		}
+		if err := recordActingAs(context.WithoutCancel(ctx), st, "ingest.as", actor, map[string]any{
+			"ingested": ingested, "skipped": skipped, "failed": len(failures),
+		}); err != nil {
+			fmt.Fprintf(os.Stderr, "the files are ingested, but recording it failed: %v\n", err)
+		}
+	}()
 
 	for _, path := range files {
 		name := filepath.Base(path)
