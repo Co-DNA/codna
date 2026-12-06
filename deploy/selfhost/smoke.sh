@@ -97,9 +97,18 @@ again=$("$ROOT/selfhost" up 2>&1) || true
 case $again in *"CoDNA is running at $URL"*) ok "up, run again, leaves it running" ;; *) bad "up, run again, leaves it running" ;; esac
 case $again in *"Password      "*) bad "and prints no password the second time" ;; *) ok "and prints no password the second time" ;; esac
 backup=$(mktemp -d)
+chmod 755 "$backup"
 "$ROOT/selfhost" backup "$backup" >/dev/null 2>&1 || true
-check "backup writes the databases, the files and the secrets" "ls $backup/databases-*.sql.gz $backup/files-*.tar.gz $backup/selfhost-*.env"
+check "backup writes the databases, the files and the secrets" "ls $backup/*/databases-*.sql.gz $backup/*/files-*.tar.gz $backup/*/selfhost-*.env"
+check "into a folder of its own, that only its owner opens" "[ \"\$(ls -ld $backup/* | cut -c1-10)\" = drwx------ ]"
+check "and leaves the folder it was given as it was" "[ \"\$(ls -ld $backup | cut -c1-10)\" = drwxr-xr-x ]"
 rm -rf "$backup"
+
+echo "How it runs:"
+of() { "$CONTAINER" inspect --format "$2" "$("$CONTAINER" compose -p "$SELFHOST_PROJECT" ps -q "$1")" 2>/dev/null || echo missing; }
+case $(of typesense '{{json .Args}}') in '' | *missing* | *api-key*) bad "the search index's key is not on its command line" ;; *) ok "the search index's key is not on its command line" ;; esac
+case $(of codna '{{json .HostConfig.CapDrop}}') in *ALL*) ok "CoDNA runs with no capabilities" ;; *) bad "CoDNA runs with no capabilities" ;; esac
+case $(of codna '{{json .HostConfig.SecurityOpt}}') in *no-new-privileges*) ok "and can gain none" ;; *) bad "and can gain none" ;; esac
 
 echo "Registering with codna.me:"
 case $out in *"./selfhost register"*) ok "up, with nobody at the terminal, says how to register" ;; *) bad "up, with nobody at the terminal, says how to register" ;; esac

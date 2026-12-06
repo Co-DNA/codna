@@ -62,6 +62,10 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
   CoDNA's address, and no longer reads `CODNAPLUGIN_SERVER` or `CODNAPLUGIN_DATA`, which a
   project's settings could set to send the note elsewhere. What `brief` last said is shown at a
   session's start as a quote of what people wrote.
+- `./selfhost up` gives the search index its key in the environment rather than on its command
+  line, and runs CoDNA with no Linux capabilities and no way to gain one. `./selfhost backup` writes
+  each backup into a new folder of its own, opened to its owner alone, and no longer changes the
+  directory it is given.
 
 ## 0.1.0 - 2026-12-06
 

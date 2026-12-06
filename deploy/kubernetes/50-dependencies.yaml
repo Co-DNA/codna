@@ -104,9 +104,11 @@ spec:
       containers:
         - name: typesense
           image: typesense/typesense:29.0
+          # The key comes from TYPESENSE_API_KEY below, which Typesense reads
+          # itself: on its command line, anyone on the node who lists
+          # processes would read it.
           args:
             - "--data-dir=/data"
-            - "--api-key=$(TYPESENSE_API_KEY)"
             - "--enable-cors"
           ports:
             - containerPort: 8108

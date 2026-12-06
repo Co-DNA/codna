@@ -119,11 +119,13 @@ claude.ai and ChatGPT connect from the internet, so they need a server with a do
 ```bash
 ./selfhost status           # what is running, and whether CoDNA is ready
 ./selfhost logs codna       # or keycloak, caddy, postgres, typesense
-./selfhost backup           # into .selfhost/backups, or a directory you name
+./selfhost backup           # into a new folder in .selfhost/backups, or in a directory you name
 ./selfhost down             # stop; the data stays
 ```
 
-- **Back it up, and copy the backup off the machine.** It holds three files: both databases
+- **Back it up, and copy the backup off the machine.** Each backup is a folder of its own, which
+  only you can open, made inside the directory named; that directory is left as it was. It holds
+  three files, none of them encrypted: both databases
   (CoDNA's, and the identity provider's, which is who can sign in), the files behind pages, and
   the secrets. Without `CODNA_SECRETS_KEY` from the secrets, the addresses and keys that
   connections keep cannot be read.
@@ -145,7 +147,7 @@ Five containers, in one Compose project called `codna-selfhost`
 | Container | What it is |
 |---|---|
 | `caddy` | The only one reachable from outside. It sends `/id` to the identity provider and the rest to CoDNA. On a laptop it listens on this machine alone. |
-| `codna` | CoDNA, built from this clone. |
+| `codna` | CoDNA, built from this clone. It runs with its files read-only and no Linux capabilities. |
 | `postgres` | Two databases: CoDNA's, and the identity provider's. |
 | `typesense` | The search index. It is rebuilt from Postgres and needs no backup. |
 | `keycloak` | The identity provider, with one realm, `codna`, made by [keycloak-setup.py](keycloak-setup.py) as CoDNA needs it. |

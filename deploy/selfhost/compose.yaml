@@ -33,9 +33,11 @@ services:
   typesense:
     image: docker.io/typesense/typesense:29.0
     restart: unless-stopped
-    command:
-      - "--data-dir=/data"
-      - "--api-key=${TYPESENSE_API_KEY:?run ./selfhost up}"
+    command: ["--data-dir=/data"]
+    # Its key is given in the environment, not on the command line, where
+    # anyone on the host who lists processes would read it.
+    environment:
+      TYPESENSE_API_KEY: ${TYPESENSE_API_KEY:?run ./selfhost up}
     volumes:
       - typesense-data:/data
     healthcheck:
@@ -115,6 +117,8 @@ services:
         COMMIT: ${BUILD_VERSION:-}
     restart: "no"
     command: ["migrate", "up"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     # The server's own settings, which every codna command reads.
     environment: &codna-env
       DATABASE_URL: postgres://codna:${POSTGRES_PASSWORD}@postgres:5432/codna?sslmode=disable
@@ -143,6 +147,10 @@ services:
     restart: unless-stopped
     network_mode: "service:caddy"
     environment: *codna-env
+    # It needs no Linux capability and no way to gain one: it listens on a
+    # port above 1024 as an unprivileged user, and writes only its storage.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     read_only: true
     tmpfs:
       - /tmp

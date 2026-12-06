@@ -43,7 +43,7 @@ usage() {
 ./selfhost password <email>   a new password for someone who lost theirs
 ./selfhost status             what is running, and whether CoDNA is ready
 ./selfhost logs [service]     follow the logs: codna, keycloak, caddy, postgres, typesense
-./selfhost backup [dir]       dump the databases, the files and the secrets into dir
+./selfhost backup [dir]       dump the databases, the files and the secrets into a new folder in dir
 ./selfhost down               stop everything; the data stays
 
 To upgrade: `git pull`, then `./selfhost up`.
@@ -547,10 +547,13 @@ cmd_down() {
 
 cmd_backup() {
 	need_setup
-	local dir=${1:-$STATE/backups} stamp
+	local base=${1:-$STATE/backups} stamp dir
 	stamp=$(date -u +%Y%m%dT%H%M%SZ)
-	mkdir -p "$dir"
-	chmod 700 "$dir"
+	# Into a folder of its own, made here and opened to nobody else: the
+	# directory named may be anyone's, and is left as it was.
+	mkdir -p "$base" || die "$base could not be made"
+	dir="$base/codna-$stamp"
+	(umask 077 && mkdir "$dir") || die "$dir could not be made"
 	dir=$(cd "$dir" && pwd)
 	# Both databases: CoDNA's, and the identity provider's, which holds who
 	# can sign in.
