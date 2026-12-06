@@ -357,7 +357,9 @@ Each step can ship alone:
    - Whoever sets it lends it: a responsible person one of the connections they may use, management
      one of the instance's. Answers stop being posted when that person no longer answers for the
      agent, leaves, or may no longer use the connection; the agent's page says why, and each such
-     answer is recorded as not posted. Nothing falls back to another connection.
+     answer is recorded as not posted. Nothing falls back to another connection. (Since
+     2026-12-06 this is asked again when the outbox sends a waiting answer, which also stops one
+     queued before the connection was changed or taken away.)
    - The post is the reply above, with `type` (`question.answered`), `agent` (its slug) and `url`
      (the question's page). It is recorded with the end of the question, in the same transaction,
      and carried out by the outbox as a script's posts are: tried again when the far end fails, not

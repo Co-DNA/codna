@@ -170,6 +170,35 @@ func TestAnAgentsAnswersArePostedToTheConnectionSetOnIt(t *testing.T) {
 		t.Errorf("management saw %+v, %v", seen, err)
 	}
 
+	// An answer queued while Levan answers for it waits in the outbox. If he
+	// no longer does by the time it goes out, it does not go: the outbox
+	// asks again, and the page says why.
+	qLate, err := answers.Put(ctx(), bot, approval("nino@codna.test"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := answers.Answer(ctx(), nino, qLate.ID, question.AnswerInput{Answer: "Send it"}); err != nil {
+		t.Fatal(err)
+	}
+	late := claimed(t, connection.EventQuestionDelivery)
+	if len(late) != 1 {
+		t.Fatalf("%d posts queued", len(late))
+	}
+	if _, err := ppl.SetAgentResponsible(ctx(), mgmt, "refund-bot", []string{"ben@codna.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Handle(ctx(), late[0]); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.bodies) != 1 {
+		t.Errorf("posted through a connection its lender no longer lends: %v", h.bodies[1:])
+	}
+	page, _ = answers.AgentAnswers(ctx(), ben, "refund-bot")
+	if len(page.Questions) != 2 || page.Questions[0].ID != qLate.ID || page.Questions[0].Delivery == nil ||
+		page.Questions[0].Delivery.Status != connection.StatusFailed || !strings.Contains(page.Questions[0].Delivery.Error, "not sent: whoever set it no longer answers for") {
+		t.Errorf("the late answer: %+v", page.Questions[0].Delivery)
+	}
+
 	// Once Levan no longer answers for it, the connection he lent stops:
 	// the next answer is recorded as not posted, and why.
 	if _, err := ppl.SetAgentResponsible(ctx(), mgmt, "refund-bot", []string{"ben@codna.test"}); err != nil {
@@ -190,7 +219,7 @@ func TestAnAgentsAnswersArePostedToTheConnectionSetOnIt(t *testing.T) {
 		t.Errorf("%d posts queued through a connection nobody lends", n)
 	}
 	page, _ = answers.AgentAnswers(ctx(), ben, "refund-bot")
-	if len(page.Questions) != 2 || page.Questions[0].ID != q2.ID || page.Questions[0].Delivery == nil ||
+	if len(page.Questions) != 3 || page.Questions[0].ID != q2.ID || page.Questions[0].Delivery == nil ||
 		page.Questions[0].Delivery.Status != connection.StatusFailed || !strings.Contains(page.Questions[0].Delivery.Error, "no longer answers for") {
 		t.Errorf("after Levan left it: %+v", page.Questions[0])
 	}
@@ -200,8 +229,28 @@ func TestAnAgentsAnswersArePostedToTheConnectionSetOnIt(t *testing.T) {
 	if set, err = answers.SetAgentAnswers(ctx(), mgmt, "refund-bot", "agent-hook"); err != nil || !set.ByManagement || set.Stopped != "" {
 		t.Fatalf("management set %+v, %v", set, err)
 	}
+	// One queued before they are taken away is not sent after.
+	qTaken, _ := answers.Put(ctx(), bot, approval("nino@codna.test"), nil)
+	if _, err := answers.Answer(ctx(), nino, qTaken.ID, question.AnswerInput{Answer: "Send it"}); err != nil {
+		t.Fatal(err)
+	}
+	taken := claimed(t, connection.EventQuestionDelivery)
+	if len(taken) != 1 {
+		t.Fatalf("%d posts queued", len(taken))
+	}
 	if set, err = answers.SetAgentAnswers(ctx(), ben, "refund-bot", ""); err != nil || set.Connection != nil {
 		t.Fatalf("taken away: %+v, %v", set, err)
+	}
+	if err := d.Handle(ctx(), taken[0]); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.bodies) != 1 {
+		t.Errorf("posted after the agent's answers were taken away: %v", h.bodies[1:])
+	}
+	page, _ = answers.AgentAnswers(ctx(), ben, "refund-bot")
+	if page.Questions[0].ID != qTaken.ID || page.Questions[0].Delivery == nil || page.Questions[0].Delivery.Status != connection.StatusFailed ||
+		!strings.Contains(page.Questions[0].Delivery.Error, "no longer go to a connection") {
+		t.Errorf("the answer queued before they were taken away: %+v", page.Questions[0].Delivery)
 	}
 	q3, _ := answers.Put(ctx(), bot, approval("nino@codna.test"), nil)
 	if _, err := answers.Answer(ctx(), nino, q3.ID, question.AnswerInput{Answer: "Send it"}); err != nil {

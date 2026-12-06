@@ -172,7 +172,9 @@ CoDNA's: before doing something weighty, the agent reads the answer back with `g
 
 Whoever chose the connection lends it. Once they no longer answer for the agent, leave, or may no
 longer use the connection, answers stop being posted: the page says why, and each question shows
-that its answer was not posted. Choosing a connection again starts them. Slack and Teams are not
+that its answer was not posted. This is asked again when a waiting answer goes out, so one queued
+just before is not sent either, nor one queued before the connection was changed or taken away.
+Choosing a connection again starts them. Slack and Teams are not
 offered here: they are for people, who hear of a question through a notice
 ([automations.md](automations.md#telling-people-a-question-waits)).
 

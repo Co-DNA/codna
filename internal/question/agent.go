@@ -209,29 +209,10 @@ func (s *Service) agentFor(ctx context.Context, actor domain.Actor, ref string) 
 }
 
 // stopped says why an answer would not be posted to the agent's connection
-// now, or "": whoever set it must still answer for the agent and be able to
-// use it, or for management, it must still be the instance's.
+// now, or "" (connection.AnswerStopped). The outbox asks again before it
+// posts.
 func (s *Service) stopped(ctx context.Context, q *sqlcgen.Queries, agentID uuid.UUID, set sqlcgen.GetAgentAnswersRow) string {
-	var setBy *uuid.UUID
-	if !set.ByManagement {
-		if set.SetBy == nil {
-			return "whoever set it has left"
-		}
-		u, err := q.GetUser(ctx, *set.SetBy)
-		if err != nil || !u.IsActive {
-			return "whoever set it has left"
-		}
-		ok, err := q.IsAgentResponsible(ctx, sqlcgen.IsAgentResponsibleParams{AgentID: agentID, UserID: *set.SetBy})
-		if err != nil {
-			return "could not check who answers for it"
-		}
-		if !ok {
-			return "whoever set it no longer answers for the agent"
-		}
-		setBy = set.SetBy
-	}
-	_, reason := s.conns.MayPostAnswer(ctx, setBy, set.ConnectionID)
-	return reason
+	return s.conns.AnswerStopped(ctx, q, agentID, set)
 }
 
 // answerPost is what an agent's connection is sent: what goes back to any

@@ -48,6 +48,9 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
   who could read or answer, not whether the address is an account or what kept it out.
 - An automation's queued posts, calls and imports check again, when they are sent, that the
   automation's owner is still active and may still use the connection; if not, they are not sent.
+- An agent's answer waiting to be posted is checked again when it goes out: if whoever lent the
+  connection may no longer lend it, or the agent's answers were moved or taken away, it is not
+  sent, and its question says why.
 - An incoming address tells a retry of a signed delivery by what the signature covers: the signed
   delivery id where the scheme has one, otherwise the body: under a GitHub or plain HMAC signature,
   two deliveries with the same body within the retry window are taken as one.

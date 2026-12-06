@@ -231,6 +231,16 @@ func (d *Deliverer) question(ctx context.Context, ev outbox.Event) error {
 	if row.Status != StatusQueued {
 		return nil
 	}
+	why, err := d.answerStopped(ctx, row)
+	if err != nil {
+		return err
+	}
+	if why != "" {
+		reason := "not sent: " + why
+		return d.store.FinishQuestionDelivery(ctx, sqlcgen.FinishQuestionDeliveryParams{
+			ID: row.ID, Status: StatusFailed, Attempts: ev.Attempts, LastError: &reason,
+		})
+	}
 	return d.post(ctx, ev, row.ConnectionID, row.Payload, sink{
 		finish: func(status string, reason, _ *string) error {
 			return d.store.FinishQuestionDelivery(ctx, sqlcgen.FinishQuestionDeliveryParams{

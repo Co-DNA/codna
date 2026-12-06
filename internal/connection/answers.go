@@ -10,6 +10,7 @@ import (
 
 	"github.com/Co-DNA/codna/internal/domain"
 	"github.com/Co-DNA/codna/internal/store"
+	"github.com/Co-DNA/codna/internal/store/sqlcgen"
 )
 
 // An agent account's answers (docs/adr/0045, step 3): when a question an
@@ -113,6 +114,55 @@ func (s *Service) MayPostAnswer(ctx context.Context, setBy *uuid.UUID, id uuid.U
 		return c, ""
 	}
 	return Connection{}, "whoever set it may no longer use its connection"
+}
+
+// AnswerStopped says why an answer would not go to the connection set says
+// an agent's answers go to, or "" when it may: whoever set it must still be
+// active, answer for the agent and be able to use the connection; for
+// management, it must still be the instance's. It is asked when an answer
+// is queued and again when it is sent. q reads in the caller's transaction,
+// when it has one.
+func (s *Service) AnswerStopped(ctx context.Context, q *sqlcgen.Queries, agentID uuid.UUID, set sqlcgen.GetAgentAnswersRow) string {
+	var setBy *uuid.UUID
+	if !set.ByManagement {
+		if set.SetBy == nil {
+			return "whoever set it has left"
+		}
+		u, err := q.GetUser(ctx, *set.SetBy)
+		if err != nil || !u.IsActive {
+			return "whoever set it has left"
+		}
+		ok, err := q.IsAgentResponsible(ctx, sqlcgen.IsAgentResponsibleParams{AgentID: agentID, UserID: *set.SetBy})
+		if err != nil {
+			return "could not check who answers for it"
+		}
+		if !ok {
+			return "whoever set it no longer answers for the agent"
+		}
+		setBy = set.SetBy
+	}
+	_, reason := s.MayPostAnswer(ctx, setBy, set.ConnectionID)
+	return reason
+}
+
+// answerStopped says why a queued answer may no longer go out: the agent's
+// answers were taken away or now go to another connection, or whoever lent
+// the connection may no longer lend it (AnswerStopped).
+func (d *Deliverer) answerStopped(ctx context.Context, row sqlcgen.QuestionDelivery) (string, error) {
+	if row.ConnectionID == nil {
+		return "", nil // removed: post says so
+	}
+	set, err := d.store.GetAgentAnswers(ctx, row.AgentID)
+	if store.IsNotFound(err) {
+		return "the agent's answers no longer go to a connection", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read where the agent's answers go: %w", err)
+	}
+	if set.ConnectionID != *row.ConnectionID {
+		return "the agent's answers go to another connection now", nil
+	}
+	return d.svc.AnswerStopped(ctx, d.store.Queries, row.AgentID, set), nil
 }
 
 // Named is one connection by id, with its owner, to show which one an
