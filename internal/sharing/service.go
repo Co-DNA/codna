@@ -3,6 +3,7 @@ package sharing
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -565,6 +566,12 @@ func (s *Service) RevokeFromAgent(ctx context.Context, actor domain.Actor, agent
 		return domain.DeniedRead("agent")
 	}
 	row, _, err := s.load(ctx, docRef)
+	if errors.Is(err, domain.ErrNotFound) {
+		// Nothing there is nothing the agent knows: answered as a page it was
+		// not given, so taking a page away is not a way to ask whether an
+		// address exists.
+		return nil
+	}
 	if err != nil {
 		return err
 	}

@@ -276,6 +276,14 @@ func TestResponsiblePeopleAnswerForTheirAgent(t *testing.T) {
 		if knowledge := body["knowledge"].([]any); len(knowledge) != 0 {
 			t.Errorf("knowledge after removing = %v", knowledge)
 		}
+		// A page that is not there, a private page of someone else's and one
+		// the agent was never given answer alike: removing is not a way to
+		// ask which addresses exist.
+		for _, ref := range []string{"wiki:no-such-page", uuid.NewString(), private, given} {
+			if status, body := erin.do("DELETE", "/api/agents/bot/knowledge/"+ref, nil); status != http.StatusNoContent {
+				t.Errorf("removing %s from the agent = %d %v, want 204", ref, status, body)
+			}
+		}
 	})
 
 	t.Run("taken off it, they no longer stand in for it", func(t *testing.T) {
