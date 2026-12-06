@@ -17,6 +17,10 @@
 #   - With actions pinned to a commit, the version beside it: a tag can be
 #     moved to other code, a commit cannot.
 #
+# A tag with a hyphen in it (v0.2.0-rc1) is a candidate: its release is marked
+# a pre-release, and the image tags `latest` and `0.2` stay where they were.
+# Only a plain version (v0.2.0) moves them.
+#
 # Who may push a v* tag is the repository's setting (a tag ruleset), not this
 # file's.
 name: Release
@@ -122,6 +126,8 @@ jobs:
             dist/checksums.txt
           generate_release_notes: true
           draft: false
+          # A candidate is not what "the latest release" should point at.
+          prerelease: ${{ contains(github.ref_name, '-') }}
 
   image:
     name: Container image
@@ -149,10 +155,22 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY }}/${{ github.repository }}
+          # `latest` is given below and nowhere else, so that what decides it
+          # is in this file.
+          flavor: |
+            latest=false
           tags: |
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest
+            type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+
+      # The same commit and date the binaries report, so `codna version` reads
+      # alike in an archive and in the image.
+      - id: stamp
+        name: Commit and date for the version banner
+        run: |
+          echo "commit=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
       # arm64 as well as amd64: a knowledge base for one company runs
       # comfortably on a small ARM instance, and that is the cheapest way to
@@ -170,4 +188,5 @@ jobs:
           pull: true
           build-args: |
             VERSION=${{ github.ref_name }}
-            COMMIT=${{ github.sha }}
+            COMMIT=${{ steps.stamp.outputs.commit }}
+            BUILD_DATE=${{ steps.stamp.outputs.date }}
