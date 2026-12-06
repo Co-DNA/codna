@@ -165,6 +165,10 @@ func (v *OIDCVerifier) Endpoint(ctx context.Context) (oauth2.Endpoint, error) {
 	return provider.Endpoint(), nil
 }
 
+// discoveryTimeout is the longest one fetch of the provider's metadata may
+// take.
+const discoveryTimeout = 10 * time.Second
+
 // discover fetches provider metadata, retrying at most once every 30s so a
 // down identity provider does not turn every request into a discovery attempt.
 func (v *OIDCVerifier) discover(ctx context.Context) (*oidc.Provider, *oidc.IDTokenVerifier, error) {
@@ -179,6 +183,11 @@ func (v *OIDCVerifier) discover(ctx context.Context) (*oidc.Provider, *oidc.IDTo
 	}
 	v.lastTry = time.Now()
 
+	// The answer is kept for every caller after this one, and a failure holds
+	// discovery back for all of them, so it is not cut short when the caller
+	// that happened to ask first goes away; it has a time of its own instead.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discoveryTimeout)
+	defer cancel()
 	provider, err := oidc.NewProvider(ctx, v.cfg.Issuer)
 	if err != nil {
 		v.lastErr = fmt.Errorf("discover identity provider %s: %w", v.cfg.Issuer, err)

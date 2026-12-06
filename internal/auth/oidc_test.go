@@ -1,6 +1,7 @@
 package auth_test
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
@@ -428,5 +429,22 @@ func TestSignInReasonsStillCountAsUnauthenticated(t *testing.T) {
 	_, err := svc.ResolveBearer(ctx(), token)
 	if !errors.Is(err, auth.ErrNoAccount) || !errors.Is(err, auth.ErrUnauthenticated) {
 		t.Errorf("no account: err = %v; want both ErrNoAccount and ErrUnauthenticated", err)
+	}
+}
+
+// Finding the provider's endpoints is done once for every caller, and a
+// failure holds it back for all of them for a while. A caller that goes away
+// while it is under way does not cut it short, so it cannot leave sign-in
+// unavailable for everyone else.
+func TestDiscoveryOutlivesTheCallerThatStartedIt(t *testing.T) {
+	idp := testidp.New(t)
+	v := auth.NewOIDCVerifier(auth.OIDCConfig{Issuer: idp.Issuer(), Audience: "codna-mcp"})
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := v.Endpoint(gone); err != nil {
+		t.Errorf("discovery for a caller that went away: %v", err)
+	}
+	if _, err := v.Endpoint(context.Background()); err != nil {
+		t.Errorf("discovery for the next caller: %v", err)
 	}
 }
