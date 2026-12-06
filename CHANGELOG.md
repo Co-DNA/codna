@@ -37,6 +37,27 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
   inside the hosting network.
 - What you gave someone (`shared_with`), your keeper's proposals and your own suggested changes no
   longer name a page you can no longer read, as it is now.
+- A write from a browser with no `Authorization` header is taken only with the bodies the web app
+  sends (JSON, the three uploads, a recording's pieces, or none at all); any other content type is
+  refused. Clients with a token are not affected.
+- The cookie that carries a single sign-on through the identity provider is `__Host-codna_sso`
+  over HTTPS, so no other host under the same domain can set it. A sign-in begun just before an
+  upgrade may need starting again.
+- The API's answers carry `Cache-Control: no-store`.
+- A mention or a question refused because of whom it names says only that it would reach nobody
+  who could read or answer, not whether the address is an account or what kept it out.
+- An automation's queued posts, calls and imports check again, when they are sent, that the
+  automation's owner is still active and may still use the connection; if not, they are not sent.
+- An incoming address tells a retry of a signed delivery by what the signature covers: the signed
+  delivery id where the scheme has one, otherwise the body: under a GitHub or plain HMAC signature,
+  two deliveries with the same body within the retry window are taken as one.
+- A script's call may not set a header that asks the other side to treat it as another method
+  (`X-HTTP-Method-Override` and its kin).
+- Where a request to an incoming address or a media link came from is now read as the rate limits
+  read it, so a sender cannot show an address of its own choosing.
+- A dashboard opens a web page only right after the reader clicks in it; otherwise it asks first.
+- Migration `00071` clears what an agent's kept questions recorded of who asked them, which the
+  API never showed.
 - The Claude Code plugin files a session's note only through a connection at exactly its own
   CoDNA's address, and no longer reads `CODNAPLUGIN_SERVER` or `CODNAPLUGIN_DATA`, which a
   project's settings could set to send the note elsewhere. What `brief` last said is shown at a
