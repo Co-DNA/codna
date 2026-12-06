@@ -37,6 +37,10 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
   inside the hosting network.
 - What you gave someone (`shared_with`), your keeper's proposals and your own suggested changes no
   longer name a page you can no longer read, as it is now.
+- The Claude Code plugin files a session's note only through a connection at exactly its own
+  CoDNA's address, and no longer reads `CODNAPLUGIN_SERVER` or `CODNAPLUGIN_DATA`, which a
+  project's settings could set to send the note elsewhere. What `brief` last said is shown at a
+  session's start as a quote of what people wrote.
 
 ## 0.1.0 - 2026-12-06
 

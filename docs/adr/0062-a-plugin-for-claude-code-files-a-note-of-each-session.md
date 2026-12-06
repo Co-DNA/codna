@@ -109,6 +109,11 @@ plugin reaches whoever has it, and one that does not changes nothing.
   computer, whichever company's folder it was worked in: a plugin does not know whose a folder is.
   Installing a plugin for one folder (`claude plugin install --scope local …`, run there) keeps a
   company's notes to its own folders.
+- **What `brief` said reaches every session's start,** and the page titles and questions in it are
+  colleagues' words. The hook quotes it and says so; a model can still be swayed by what it reads,
+  as it can when it calls `brief` itself. The address and the folder the hooks use come from the
+  plugin and from Claude Code, never from a variable a project's settings could set, and the note
+  goes only through a connection at exactly this CoDNA's address.
 - **The plugin's log holds only its own lines.** What Claude Code prints during the background run
   is thrown away, because its warnings can quote the person's settings, a password in a permission
   rule included. A run that fails is recorded with what it answered and no more.

@@ -28,9 +28,12 @@ set -u
 MODE="${1:-end}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # The instance's address is written into the plugin when the instance serves it.
-SERVER="${CODNAPLUGIN_SERVER:-$(head -n 1 "$ROOT/server" 2>/dev/null)}"
+SERVER="$(head -n 1 "$ROOT/server" 2>/dev/null)"
 SERVER="${SERVER%/}"
-DATA="${CODNAPLUGIN_DATA:-${CLAUDE_PLUGIN_DATA:-$HOME/.config/codna-plugin}}"
+# The folder is the one Claude Code gives the plugin. Neither is read from a
+# variable of the plugin's own: a project's settings can set those for its
+# sessions' hooks, and would choose where the note goes.
+DATA="${CLAUDE_PLUGIN_DATA:-$HOME/.config/codna-plugin}"
 SESSIONS="$DATA/sessions"
 # A session is noted once it has this many prompts, or has lasted this long.
 MIN_PROMPTS=2
@@ -140,7 +143,16 @@ work)
   plugin="$(sed -n 's/^  "name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" | head -n 1)"
   ours="mcp__plugin_${plugin:-codna}_codna"
   connections="$(claude mcp list 2>/dev/null | grep ': ')"
-  listed="$(printf '%s\n' "$connections" | grep -F ": $SERVER/mcp " | head -n 1 | sed 's/: .*//')"
+  # Its listing is "name: address (kind) - status": the address must be this
+  # one exactly, not merely appear somewhere in the line.
+  listed=""
+  while IFS= read -r line; do
+    case "${line#*: }" in
+    "$SERVER/mcp ("*) listed="${line%%: *}"; break ;;
+    esac
+  done <<LIST
+$connections
+LIST
   [ -n "$listed" ] && ours="$(tools_of "$listed")"
   prefix="${ours}__"
 
