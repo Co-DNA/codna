@@ -10,8 +10,11 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 
 ## Unreleased
 
-No release has been tagged yet. The first, 0.1.0, will be everything in
-[docs/features.md](docs/features.md) as it stands at the tag:
+Nothing yet.
+
+## 0.1.0 - 2026-12-06
+
+The first release: everything in [docs/features.md](docs/features.md) as it stands at the tag.
 
 - a knowledge base of markdown pages in three spaces (`raw`, `wiki`, `output`), private to their
   author until shared, with history, links that survive a move, comments, suggested changes and
@@ -30,3 +33,7 @@ No release has been tagged yet. The first, 0.1.0, will be everything in
 
 Schema migrations up to `00070` are part of it. Upgrading an instance that ran a build from before
 the tag: [deploy/README.md](deploy/README.md#upgrading).
+
+Where it is: binaries for Linux and macOS on the
+[release page](https://github.com/Co-DNA/codna/releases/tag/v0.1.0), the image as
+`ghcr.io/co-dna/codna:0.1.0`, or a clone and `./selfhost up`.

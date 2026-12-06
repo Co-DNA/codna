@@ -4,7 +4,7 @@
 
 **Company knowledge, organized by AI agents and owned by you.**
 
-*Status: working end to end, and in daily use. No release has been tagged yet; [docs/features.md](docs/features.md) lists everything that is built.*
+*Status: working end to end, and in daily use. Releases are on the [releases page](https://github.com/Co-DNA/codna/releases), with what changed in [CHANGELOG.md](CHANGELOG.md); [docs/features.md](docs/features.md) lists everything that is built.*
 
 </div>
 
