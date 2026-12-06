@@ -1,0 +1,32 @@
+# Changelog
+
+What changed in each release, for someone running CoDNA. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change behaviour; the
+entry says so, and [deploy/README.md](deploy/README.md#upgrading) says what an upgrade needs.
+
+A line belongs here when someone running or using CoDNA would notice the change. The reasoning
+behind a change is in its record in [docs/adr/](docs/adr/), not here.
+
+## Unreleased
+
+No release has been tagged yet. The first, 0.1.0, will be everything in
+[docs/features.md](docs/features.md) as it stands at the tag:
+
+- a knowledge base of markdown pages in three spaces (`raw`, `wiki`, `output`), private to their
+  author until shared, with history, links that survive a move, comments, suggested changes and
+  checks;
+- an MCP server that Claude, ChatGPT and other AI tools connect to, each acting as the person who
+  signed in, and a web UI over the same permissions;
+- search by word and, with a model key, by meaning;
+- ingestion and imports (files, Notion, Confluence, Obsidian, Google Drive), recordings and
+  meetings through a transcription service, dashboards and sheets;
+- automations in a sandbox, connections to other services, questions put to people, agent
+  accounts, and a chat for people with no AI tool of their own;
+- management without administrators: tokens, groups, an audit, break-glass by metadata, export;
+- `./selfhost up`, Kubernetes manifests, a Helm chart and systemd units. `./selfhost up` asks once
+  whether to register the instance with codna.me for security notices, and sends nothing unless
+  told yes.
+
+Schema migrations up to `00070` are part of it. Upgrading an instance that ran a build from before
+the tag: [deploy/README.md](deploy/README.md#upgrading).

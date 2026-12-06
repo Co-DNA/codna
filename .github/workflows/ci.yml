@@ -1,0 +1,397 @@
+# Continuous integration.
+#
+# The tests that matter here run against real Postgres and real Typesense. Most
+# of CoDNA's interesting behaviour is in SQL and in index filters -- ACL
+# predicates, recursive link traversal, SKIP LOCKED claiming -- and a mocked
+# database would test the mock. Service containers cost about thirty seconds
+# of startup and buy the whole integration suite.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A new push supersedes an in-flight run on the same branch. Nobody needs the
+# results of a commit that has already been replaced.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Nothing here writes to the repository: the jobs read the code and report.
+# No job is given more.
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.27"
+  NODE_VERSION: "22"
+
+# Actions are pinned to a commit, with the version beside it: a tag can be
+# moved to other code, a commit cannot. To take a newer version, change both.
+#
+# CI_RUNNER, a repository variable, sends every job to runners of our own
+# (label codna-ci) while GitHub's are not available to us; without it the
+# jobs go to GitHub's. Ours are shared machines that outlive a job, so the
+# services take whatever host port is free, and the tools GitHub's runners
+# install here (apt) are there already. One runner a machine for each repository: the browser tests'
+# servers listen on fixed ports.
+#
+# A machine that outlives a job keeps whatever a job left on it, so runners of
+# our own are for a private repository only. A pull request from a fork runs
+# the workflow as the fork wrote it, and can name the label itself whatever
+# the variable says: before this repository is public, the runners are removed
+# from it, not just the variable. And nothing built on them is published: the
+# release workflow runs on GitHub's runners and reads no cache (release.yml).
+jobs:
+  go:
+    name: Go tests
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: codna
+          POSTGRES_PASSWORD: codna
+          POSTGRES_DB: codna
+        ports: ["5432"]
+        options: >-
+          --health-cmd "pg_isready -U codna"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+      typesense:
+        image: typesense/typesense:29.0
+        env:
+          TYPESENSE_API_KEY: codna_dev_typesense_key
+          # A service container takes no volume or command here, and Typesense
+          # refuses to start without its data directory: /tmp is there.
+          TYPESENSE_DATA_DIR: /tmp
+        ports: ["8108"]
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # Our own runners keep Go's caches on disk between jobs.
+          cache: ${{ vars.CI_RUNNER == '' }}
+
+      # Deliberately no step that creates web/build. The Go side has to build
+      # from a clean checkout on its own -- the committed placeholder is what
+      # makes go:embed match -- and a CI step papering over that is how the
+      # repository once went five commits without building for anyone but
+      # the person who wrote it.
+
+      - name: Wait for Typesense
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sf -H 'X-TYPESENSE-API-KEY: codna_dev_typesense_key' \
+                 http://127.0.0.1:${{ job.services.typesense.ports['8108'] }}/health | grep -q '"ok":true'; then
+              echo "typesense ready"; exit 0
+            fi
+            sleep 2
+          done
+          echo "typesense did not become ready"; exit 1
+
+      - run: go build ./...
+      - run: go vet ./...
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l . | grep -v '^web/' || true)
+          if [ -n "$unformatted" ]; then
+            echo "These files need gofmt:"; echo "$unformatted"; exit 1
+          fi
+
+      - name: Test
+        env:
+          TEST_DATABASE_URL: postgres://codna:codna@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/codna_test?sslmode=disable
+          TYPESENSE_URL: http://127.0.0.1:${{ job.services.typesense.ports['8108'] }}
+          TYPESENSE_API_KEY: codna_dev_typesense_key
+        # -count=1 defeats the test cache: a green run has to mean the tests
+        # actually ran against these services.
+        run: go test ./... -count=1 -timeout 15m
+
+      # The sandbox and the scheduler both have concurrency the ordinary run
+      # will not reliably provoke. Separated because -race roughly triples the
+      # runtime, and only these packages need it.
+      - name: Race detector on the concurrent paths
+        env:
+          TEST_DATABASE_URL: postgres://codna:codna@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/codna_test?sslmode=disable
+          TYPESENSE_URL: http://127.0.0.1:${{ job.services.typesense.ports['8108'] }}
+          TYPESENSE_API_KEY: codna_dev_typesense_key
+        run: go test -race -count=1 -timeout 20m ./internal/automation/ ./internal/outbox/ ./internal/sandbox/
+
+  sqlc:
+    name: Generated code is current
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # Our own runners keep Go's caches on disk between jobs.
+          cache: ${{ vars.CI_RUNNER == '' }}
+
+      # Hand-written SQL generates the store layer. A query edited without
+      # regenerating compiles fine and runs the old statement, which is the
+      # kind of divergence nobody notices until it matters.
+      - name: Regenerate and diff
+        run: |
+          go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+          sqlc generate
+          if ! git diff --exit-code; then
+            echo "sqlc output is stale: run 'sqlc generate' and commit the result"
+            exit 1
+          fi
+
+      # The licence texts of the Go modules in the binary, served by every
+      # instance and shipped beside it. A dependency added or upgraded without
+      # this file would ship without its notice.
+      - name: Third-party notices for the Go modules
+        run: |
+          go run ./internal/tools/notices
+          if ! git diff --exit-code -- web/static/licenses; then
+            echo "third-party-go.txt is stale: run 'make notices' and commit the result"
+            exit 1
+          fi
+
+  web:
+    name: Web UI
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+      # tsconfig.json extends one SvelteKit generates; a fresh checkout has none.
+      - run: npx svelte-kit sync
+      - run: npx svelte-check --threshold error
+      - run: npm run test:unit
+      - run: npm run build
+      # The build rewrites the licence texts of the packages in the bundle
+      # (notices.js). A diff means a package went in, out or up a version
+      # without the file being committed.
+      - name: Third-party notices for the bundle
+        run: |
+          if ! git diff --exit-code -- static/licenses; then
+            echo "third-party-web.txt is stale: run 'make notices' and commit the result"
+            exit 1
+          fi
+
+  # Known vulnerabilities in what CoDNA is built from. govulncheck reports an
+  # advisory only where the code calls the affected function, so a finding is
+  # one to act on; npm audit reads the lockfile, leaving out the packages that
+  # only build and test the UI. Both ask a database that changes by itself: a
+  # push that touched no dependency can turn this job red, and that is the
+  # day to upgrade. Its own job, so it never hides what the tests say.
+  vulnerabilities:
+    name: Known vulnerabilities
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # Our own runners keep Go's caches on disk between jobs.
+          cache: ${{ vars.CI_RUNNER == '' }}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # The scanner's version is pinned, and Go checks it against go.sum's
+      # public record as it does any module.
+      - name: Go modules the code calls
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - name: Packages the web UI ships
+        working-directory: web
+        run: npm audit --omit=dev
+
+  browser:
+    name: Browser tests
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    needs: [go, web]
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: codna
+          POSTGRES_PASSWORD: codna
+          POSTGRES_DB: codna
+        ports: ["5432"]
+        options: >-
+          --health-cmd "pg_isready -U codna"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+      typesense:
+        image: typesense/typesense:29.0
+        env:
+          TYPESENSE_API_KEY: codna_dev_typesense_key
+          # A service container takes no volume or command here, and Typesense
+          # refuses to start without its data directory: /tmp is there.
+          TYPESENSE_DATA_DIR: /tmp
+        ports: ["8108"]
+
+    env:
+      # DATABASE_URL and TYPESENSE_URL are set by the first step, from the
+      # services' host ports.
+      TYPESENSE_API_KEY: codna_dev_typesense_key
+      CODNA_SESSION_SECRET: a-ci-session-secret-that-is-long-enough
+      # Seals connections' secrets (adr/0023): automations.spec makes one.
+      CODNA_SECRETS_KEY: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+      CODNA_BOOTSTRAP_EMAIL: admin@codna.local
+      # As .env.example has them: the specs expect the first person to be
+      # called Admin, and the address agents are shown to be the one the
+      # browser uses.
+      CODNA_BOOTSTRAP_NAME: Admin
+      CODNA_PUBLIC_URL: http://127.0.0.1:8080
+      CODNA_BOOTSTRAP_PASSWORD: a-very-long-admin-password
+      CODNA_ENV: development
+      # The Connect page spec reads how agents connect from /api/instance,
+      # which says so only while the MCP endpoint is on: an issuer, and the
+      # dev Dex's MCP client as .env.example names it. No Dex runs here;
+      # discovery is lazy, and nothing in these specs signs in through it.
+      CODNA_OIDC_ISSUER: http://localhost:5556
+      CODNA_MCP_CLIENT_ID: codna-mcp
+      CODNA_MCP_CLIENT_SECRET_REQUIRED: "true"
+      CODNA_MCP_CALLBACK_PORT: "33418"
+      # Meetings, through the fake meetings service meeting.spec starts on this
+      # port (web/e2e/fixtures/meet.ts). Nothing calls it until a spec starts a
+      # meeting.
+      CODNA_MEET_URL: http://127.0.0.1:8098
+      CODNA_MEET_TOKEN: e2e-meet-token
+      # The chat, answered by the fake model chat.spec starts on this port
+      # (web/e2e/fixtures/model.ts) in place of Anthropic's API; honoured
+      # because CODNA_ENV is development. The specs read it too, and send a
+      # message only where it is set.
+      CODNA_MODEL_URLS: anthropic=http://127.0.0.1:8097
+      # oauth.spec signs a connection in through a provider it starts on
+      # 127.0.0.1. The sign-in's token request goes through the outbound
+      # guard, which reaches a private address only where the instance
+      # allows it.
+      CODNA_SOURCES_PRIVATE: "true"
+
+    steps:
+      - name: Service addresses
+        run: |
+          echo "DATABASE_URL=postgres://codna:codna@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/codna?sslmode=disable" >> "$GITHUB_ENV"
+          echo "TYPESENSE_URL=http://127.0.0.1:${{ job.services.typesense.ports['8108'] }}" >> "$GITHUB_ENV"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # Our own runners keep Go's caches on disk between jobs.
+          cache: ${{ vars.CI_RUNNER == '' }}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # The real binary serving the real embedded UI. These tests exist to
+      # catch what svelte-check cannot see -- a broken effect, a form that
+      # never submits -- and running them against a dev server would miss the
+      # embedding, which has broken twice.
+      - name: Build the release binary
+        run: |
+          cd web && npm ci && npm run build && cd ..
+          make build
+
+      - name: Prepare the database
+        run: |
+          ./bin/codna migrate up
+          ./bin/codna bootstrap "$CODNA_BOOTSTRAP_EMAIL"
+          # The same seed local development uses: CoDNA's own docs, imported
+          # into wiki:codna/. A CI-only seed drifts, and then a test passes on
+          # one machine and fails on the other.
+          deploy/dev/seed.sh "$CODNA_BOOTSTRAP_EMAIL"
+          # A second person, and a management token for the specs that add
+          # people -- no person can, not even the first. `make e2e` does the
+          # same locally.
+          CODNA_PERSON_PASSWORD=a-long-enough-password ./bin/codna people create dana@codna.local --name Dana
+          echo "CODNA_E2E_TOKEN=$(./bin/codna tokens create e2e)" >> "$GITHUB_ENV"
+
+      - name: Start CoDNA
+        run: |
+          ./bin/codna serve > /tmp/codna.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:8080/readyz > /dev/null; then
+              echo "codna ready"; break
+            fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:8080/readyz > /dev/null || { cat /tmp/codna.log; exit 1; }
+
+          # The imported documents reach search and the link graph through
+          # the outbox. Wait for the backlog to drain rather than sleeping and
+          # hoping, so a slow runner does not turn into a flaky search test.
+          for i in $(seq 1 60); do
+            backlog=$(curl -s http://127.0.0.1:8080/readyz | python3 -c 'import json,sys; print(json.load(sys.stdin).get("outbox_backlog", 1))')
+            [ "$backlog" = "0" ] && { echo "outbox drained"; break; }
+            sleep 1
+          done
+
+      - name: Run the browser tests
+        working-directory: web
+        run: |
+          npx playwright install ${{ vars.CI_RUNNER == '' && '--with-deps' || '' }} chromium
+          # Our runners take about twice as long as GitHub's: each test gets 40 s
+          # there rather than the config's 20.
+          npx playwright test --reporter=list ${{ vars.CI_RUNNER && '--timeout=40000' || '' }}
+
+      - name: Server log on failure
+        if: failure()
+        run: cat /tmp/codna.log
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-artifacts
+          path: web/test-results/
+          retention-days: 7
+
+  container:
+    name: Container image builds
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Built but not pushed: a broken Containerfile should fail a pull
+      # request, and publishing is the release workflow's job. The layer
+      # cache written here is for this job alone: the release does not read it.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Containerfile
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            VERSION=ci-${{ github.sha }}
+            COMMIT=${{ github.sha }}

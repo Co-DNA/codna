@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: codna
+
+resources:
+  - 00-namespace.yaml
+  - 10-config.yaml
+  - 20-migrate-job.yaml
+  - 30-codna.yaml
+  - 40-ingress.yaml
+  # Postgres and Typesense are NOT included. Run them as managed services, or
+  # add 50-dependencies.yaml for a single-node in-cluster setup.
+  # - 50-dependencies.yaml
+  #
+  # The Secret is not here either, on purpose: applying this never touches the
+  # codna-secrets Secret you made. secret.example.yaml shows its keys.
+
+# The release to run. For an image you built yourself, add `newName:` with its
+# repository beside the tag.
+images:
+  - name: ghcr.io/co-dna/codna
+    newTag: 0.1.0
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: codna
+    # Selectors are immutable on an existing Deployment; adding a label to them
+    # would make an upgrade fail rather than roll.
+    includeSelectors: false

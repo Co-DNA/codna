@@ -1,0 +1,66 @@
+# Dex configuration for local development only.
+#
+# This gives CoDNA a real OIDC provider on a laptop, so development and
+# production exercise the same token verifier. Nothing here is suitable for a
+# deployment: in-memory storage, a published client secret, and a known password.
+
+issuer: http://localhost:5556
+
+storage:
+  type: memory
+
+web:
+  http: 0.0.0.0:5556
+
+oauth2:
+  # Local development should not require clicking through consent every time.
+  skipApprovalScreen: true
+  # The password grant is enabled so a shell script or a test can obtain a
+  # token without a browser. It is deprecated in OAuth 2.1 and must not be
+  # enabled on a real identity provider -- it exists here only because this Dex
+  # instance is for laptops.
+  # ROPC additionally needs to be told which connector authenticates the user.
+  passwordConnector: local
+  grantTypes:
+    - authorization_code
+    - refresh_token
+    - password
+    - urn:ietf:params:oauth:grant-type:device_code
+
+staticClients:
+  # The web UI's "Continue with SSO". Public, with PKCE: CoDNA holds no secret
+  # for it (docs/adr/0012), and Dex honours a public client's named redirect
+  # URIs. Matches what a production instance is given.
+  - id: codna-web
+    name: CoDNA Web UI
+    public: true
+    redirectURIs:
+      - http://localhost:8080/auth/callback
+  - id: codna-mcp
+    name: CoDNA MCP clients
+    secret: codna-dev-mcp-secret
+    # Dex has no Dynamic Client Registration, so every redirect URI a client
+    # might use has to be listed here in advance. Clients differ on both the
+    # path and whether they use localhost or 127.0.0.1, and a mismatch shows up
+    # as an opaque "invalid redirect_uri" -- so the plausible combinations are
+    # enumerated rather than guessed at. Port 33418 pairs with Claude Code's
+    # --callback-port flag.
+    redirectURIs:
+      - http://localhost:8080/auth/callback
+      - http://localhost:33418/callback
+      - http://localhost:33418/oauth/callback
+      - http://localhost:33418/oauth/callback/codna
+      - http://127.0.0.1:33418/callback
+      - http://127.0.0.1:33418/oauth/callback
+      - http://127.0.0.1:33418/oauth/callback/codna
+
+enablePasswordDB: true
+staticPasswords:
+  - email: admin@codna.local
+    hash: "$2a$10$NkDnVpo699uV4cweucThweP.WKQsCx34Y6Dw0PoncF5L1/CQ64AP6"
+    username: admin
+    userID: 6f3a1c2e-0000-4000-8000-000000000001
+  - email: member@codna.local
+    hash: "$2a$10$NkDnVpo699uV4cweucThweP.WKQsCx34Y6Dw0PoncF5L1/CQ64AP6"
+    username: member
+    userID: 6f3a1c2e-0000-4000-8000-000000000002

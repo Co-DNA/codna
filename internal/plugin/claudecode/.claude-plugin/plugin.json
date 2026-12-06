@@ -1,0 +1,59 @@
+{
+  "name": "codna",
+  "displayName": "CoDNA",
+  "description": "Claude Code starts each session knowing your CoDNA knowledge base is there and what it held when you last worked, and when a session ends your own Claude files a short note of it in raw, private to you.",
+  "author": {
+    "name": "CoDNA"
+  },
+  "homepage": "https://codna.me",
+  "license": "Apache-2.0",
+  "userConfig": {
+    "capture": {
+      "type": "string",
+      "title": "Keep a note of each session",
+      "description": "on: when a session you worked in ends, your own Claude writes a short note of it into raw, private to you. off: nothing is written unless you ask.",
+      "default": "on"
+    }
+  },
+  "mcpServers": {
+    "codna": {
+      "type": "http",
+      "url": ""
+    }
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/context.sh",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/capture.sh prompt",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/capture.sh end",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

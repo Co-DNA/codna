@@ -1,0 +1,80 @@
+{{- if .Values.migrations.enabled }}
+{{- if not .Values.secrets.existingSecret }}
+# The hook's own copy of the two settings `codna migrate` needs. Hooks run
+# before the release's Secret and ConfigMap exist, so the Job below can read
+# neither on a first install; this is made first and removed with the Job.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "codna.migrateSecretName" . }}
+  labels: {{- include "codna.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+type: Opaque
+stringData:
+  DATABASE_URL: {{ .Values.secrets.databaseURL | quote }}
+  TYPESENSE_API_KEY: {{ .Values.secrets.typesenseAPIKey | quote }}
+---
+{{- end }}
+# Runs before any new pod starts, once per release. goose takes no lock by
+# default, so running migrations from an initContainer on a multi-replica
+# Deployment could apply the same migration twice; a hook cannot.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "codna.fullname" . }}-migrate
+  labels: {{- include "codna.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  # Six tries spread over about ten minutes: enough for a database that is
+  # still starting.
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "codna.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "codna.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["migrate", "up"]
+          # The two settings the command will not start without, and no
+          # others: no CODNA_SESSION_SECRET, which a migration has no use for.
+          env:
+            - name: CODNA_ENV
+              value: {{ .Values.config.env | quote }}
+            - name: CODNA_LOG_LEVEL
+              value: {{ .Values.config.logLevel | quote }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "codna.migrateSecretName" . }}
+                  key: DATABASE_URL
+            - name: TYPESENSE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "codna.migrateSecretName" . }}
+                  key: TYPESENSE_API_KEY
+          securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            requests: { cpu: "50m", memory: "64Mi" }
+            limits:   { memory: "256Mi" }
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "{{NAME}}",
+  "version": "0.1.0",
+  "description": "Codex starts each session knowing your CoDNA knowledge base is there and what it held when you last worked, and when a session ends your own Codex files a short note of it in raw, private to you.",
+  "author": {
+    "name": "CoDNA",
+    "url": "https://codna.me"
+  },
+  "homepage": "https://codna.me",
+  "license": "Apache-2.0",
+  "extensions": {
+    "com.openai": {
+      "hooks": "./hooks/hooks.json",
+      "interface": {
+        "displayName": "CoDNA",
+        "shortDescription": "Your company's knowledge base, in every session",
+        "longDescription": "Connects Codex to your CoDNA. Each session starts knowing it is there, and ends with a short note of the session filed in raw, private to you. The plugin holds no token: everything goes through Codex's own connection, signed in as you.",
+        "developerName": "CoDNA",
+        "category": "Productivity",
+        "capabilities": ["Read", "Write"],
+        "websiteURL": "https://codna.me"
+      }
+    }
+  }
+}

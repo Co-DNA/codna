@@ -1,0 +1,13 @@
+-- What the code already assumes and the database does not yet do. sqlc reads
+-- this after the migrations; goose never sees it, so nothing here runs.
+--
+-- Contracting a schema takes two releases. sqlc writes `SELECT *` out as the
+-- columns of the day, so a binary names every column its queries return,
+-- read or not, and a migration that drops one breaks the build before it --
+-- which is the build an upgrade goes back to when it fails. So the column
+-- leaves the queries first, in a release of its own, with its drop written
+-- here, and the migration that drops it comes after, moving its statements
+-- out of this file.
+--
+-- Nothing is on its way out now. users.role went this way: the queries stopped
+-- naming it on 2026-10-15, then 00009_drop_user_role.sql dropped it.

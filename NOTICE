@@ -1,0 +1,32 @@
+CoDNA
+Copyright 2026 Tornike Razmadze
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+CoDNA is built from third-party software. The licence and notice texts of all
+of it are in web/static/licenses/, served by every instance at /licenses/ and
+shipped beside the binary in the container image (/usr/share/doc/codna/licenses/)
+and in the release archives (licenses/):
+
+  third-party-go.txt   the Go modules compiled into the server
+  third-party-web.txt  the npm packages whose code is in the web UI
+
+Both are generated from what is built in (`make notices`), with each package's
+version.
+
+The web UI bundles three typefaces under the SIL Open Font License 1.1: Inter,
+Noto Sans Georgian and Victor Mono. Their licences are in web/static/licenses/
+(OFL-Inter.txt, OFL-NotoSansGeorgian.txt, OFL-VictorMono.txt), served by every
+instance at /licenses/.
+
+The web UI's diagrams are drawn by Mermaid, which includes elkjs, a layout
+engine offered under the Eclipse Public License 2.0 or the GNU General Public
+License 3.0 or later; CoDNA takes it under the Eclipse Public License 2.0. It
+is included unmodified, and its source is at https://github.com/kieler/elkjs.
+DOMPurify, offered under the Mozilla Public License 2.0 or Apache-2.0, is taken
+under Apache-2.0.
+
+The web UI's callout icons are copies of Lucide icons, under Lucide's ISC
+licence (and, for "info", "triangle-alert" and "octagon-alert", Feather's MIT
+licence); the text is in web/static/licenses/lucide.txt, served at
+/licenses/lucide.txt.

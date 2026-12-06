@@ -1,0 +1,36 @@
+CoDNA {{ .Chart.AppVersion }} is installed as {{ include "codna.fullname" . }}.
+
+{{- if .Values.ingress.enabled }}
+
+  URL: http{{ if .Values.ingress.tls.enabled }}s{{ end }}://{{ .Values.ingress.host }}
+{{- else }}
+
+  No ingress is enabled. Reach it with:
+    kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "codna.fullname" . }} 8080:{{ .Values.service.port }}
+{{- end }}
+
+Check it is healthy:
+  kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+  curl http://localhost:8080/readyz
+
+{{- if and .Values.persistence.enabled (eq .Values.persistence.accessMode "ReadWriteOnce") }}
+
+NOTE: persistence.accessMode is ReadWriteOnce, so this release is limited to a
+single replica and uses the Recreate update strategy. To scale out, switch to a
+ReadWriteMany storage class (an object-store driver is not built yet).
+{{- end }}
+
+Create the first person (once), then sign in at the URL above:
+  kubectl -n {{ .Release.Namespace }} exec -it deploy/{{ include "codna.fullname" . }} -- codna bootstrap you@example.com
+
+Nobody administers CoDNA from the web UI. Run the instance -- people, groups,
+tokens -- as management, with the same command:
+  kubectl -n {{ .Release.Namespace }} exec -it deploy/{{ include "codna.fullname" . }} -- codna people list
+or with a management token from `codna tokens create <name>`.
+
+{{- if not .Values.config.oidc.issuer }}
+
+config.oidc.issuer is not set, so the /mcp endpoint rejects every request.
+Point it at your identity provider to connect Claude or another MCP client.
+See docs/mcp.md.
+{{- end }}

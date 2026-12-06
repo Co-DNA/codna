@@ -1,0 +1,581 @@
+#!/usr/bin/env bash
+# Runs a whole CoDNA on this machine with one command:
+#
+#     ./selfhost up
+#
+# It asks for the address, the organisation and the first person's email,
+# writes every secret, builds CoDNA from this clone and starts it with its
+# Postgres, its search engine, an identity provider and a web server in front.
+# Run it again at any time: it keeps what it wrote and starts what is stopped.
+# All it needs is Docker (or Podman) with Compose. See deploy/selfhost/README.md.
+#
+# The first time, it asks once whether to register this CoDNA with codna.me,
+# and sends something there only on yes (see register below). CoDNA itself
+# sends codna.me nothing.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+STATE=${SELFHOST_DIR:-$ROOT/.selfhost}
+ENV_FILE=$STATE/selfhost.env
+PROJECT=${SELFHOST_PROJECT:-codna-selfhost}
+# Where CoDNA listens inside the network it shares with Caddy.
+INNER=127.0.0.1:18080
+# Where a registration is sent, when its person says yes.
+REGISTER_URL=${SELFHOST_REGISTER_URL:-https://codna.me/api/installs}
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'selfhost: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+	cat <<'EOF'
+./selfhost up [--address <a>] [--org <name>] [--email <you>] [--name <your name>] [--acme-email <e>]
+              [--register | --no-register]
+                              set up on first run, then build and start everything.
+                              --address is localhost[:port] to try it on this machine,
+                              or a domain name for a server with HTTPS.
+                              The first run asks whether to register with codna.me;
+                              --register says yes and --no-register says no, unasked
+./selfhost register           tell codna.me about this CoDNA, to hear of security fixes and new
+                              versions and to be able to ask for help. It sends your name and
+                              email, the organisation, the address and the version, once
+./selfhost add-person <email> [name]
+                              give someone a sign-in, with a password they change at once
+./selfhost password <email>   a new password for someone who lost theirs
+./selfhost status             what is running, and whether CoDNA is ready
+./selfhost logs [service]     follow the logs: codna, keycloak, caddy, postgres, typesense
+./selfhost backup [dir]       dump the databases, the files and the secrets into dir
+./selfhost down               stop everything; the data stays
+
+To upgrade: `git pull`, then `./selfhost up`.
+EOF
+}
+
+# --- the container runtime ------------------------------------------------------
+
+runtime() {
+	if [ -n "${CONTAINER:-}" ]; then
+		command -v "$CONTAINER" >/dev/null 2>&1 || die "$CONTAINER is not installed"
+	elif command -v docker >/dev/null 2>&1; then
+		CONTAINER=docker
+	elif command -v podman >/dev/null 2>&1; then
+		CONTAINER=podman
+	else
+		die "needs Docker or Podman, with Compose: https://docs.docker.com/get-docker/"
+	fi
+	"$CONTAINER" compose version >/dev/null 2>&1 || die "$CONTAINER has no Compose: install the Compose plugin"
+	"$CONTAINER" info >/dev/null 2>&1 || die "$CONTAINER is installed but not running: start it and run this again"
+}
+
+compose() {
+	"$CONTAINER" compose -p "$PROJECT" --env-file "$ENV_FILE" \
+		-f "$ROOT/deploy/selfhost/compose.yaml" -f "$STATE/compose.override.yaml" "$@"
+}
+
+# --- what was answered, kept in .selfhost/selfhost.env ---------------------------
+
+# get <KEY>: its value in selfhost.env, without the quotes it is written in.
+get() {
+	[ -f "$ENV_FILE" ] || return 0
+	sed -n "s/^$1=//p" "$ENV_FILE" | head -n 1 | sed -e 's/^"//' -e 's/"$//'
+}
+
+# put <KEY> <value>: sets it there, replacing what it was.
+put() {
+	local tmp=$ENV_FILE.tmp
+	{ [ -f "$ENV_FILE" ] && grep -v "^$1=" "$ENV_FILE" || true; printf '%s="%s"\n' "$1" "$2"; } >"$tmp"
+	chmod 600 "$tmp"
+	mv "$tmp" "$ENV_FILE"
+}
+
+hex() {
+	if command -v openssl >/dev/null 2>&1; then
+		openssl rand -hex "$1"
+	else
+		head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'
+	fi
+}
+
+# ask <prompt> <default>: the answer typed at the terminal, or the default.
+ask() {
+	local reply=''
+	if [ -t 0 ]; then
+		if [ -n "$2" ]; then printf '%s [%s]: ' "$1" "$2" >&2; else printf '%s: ' "$1" >&2; fi
+		read -r reply || true
+	fi
+	printf '%s' "${reply:-$2}"
+}
+
+# plain <what> <value>: refuses what could not be written into a settings file
+# and read back the same.
+plain() {
+	# shellcheck disable=SC1003
+	case $2 in
+	*'"'* | *'\'* | *'$'* | *'`'*) die "$1 cannot contain \", \\, \$ or \`" ;;
+	esac
+	[ "$(printf '%s' "$2" | wc -l | tr -d ' ')" = 0 ] || die "$1 must be one line"
+}
+
+# address <given>: sets MODE (local or domain), HOST, PORT and PUBLIC_URL.
+address() {
+	local a
+	a=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -e 's#^https\{0,1\}://##' -e 's#/.*$##')
+	HOST=${a%%:*}
+	PORT=''
+	case $a in *:*) PORT=${a##*:} ;; esac
+	case $HOST in
+	localhost | 127.0.0.1)
+		MODE=local
+		PORT=${PORT:-8080}
+		case $PORT in '' | *[!0-9]*) die "the port in $1 is not a number" ;; esac
+		PUBLIC_URL=http://$HOST:$PORT
+		;;
+	*)
+		[ -z "$PORT" ] || die "a server is reached on the usual HTTPS port: give the domain name alone, such as kb.example.com"
+		printf '%s' "$HOST" | grep -Eq '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z][a-z0-9-]*[a-z0-9]$' ||
+			die "\"$1\" is neither localhost nor a domain name. An IP address cannot have a certificate: point a name at this machine and give that"
+		MODE=domain
+		PUBLIC_URL=https://$HOST
+		;;
+	esac
+}
+
+# --- the files Compose and CoDNA read, written from the answers ------------------
+
+write_files() {
+	local url org acme
+	url=$(get PUBLIC_URL)
+	org=$(get ORG_NAME)
+	acme=$(get ACME_EMAIL)
+	address "$url"
+
+	# CoDNA's own settings. Anything added by hand goes in codna.extra.env,
+	# which is read after this file and never rewritten.
+	cat >"$STATE/codna.env" <<EOF
+# Written by ./selfhost up from selfhost.env: changes here are overwritten.
+# Put settings of your own in codna.extra.env. docs/reference/settings.md has them all.
+CODNA_ENV=production
+CODNA_LOG_LEVEL=info
+CODNA_ADDR=$INNER
+CODNA_PUBLIC_URL=$url
+CODNA_ORG_NAME="$org"
+CODNA_SESSION_SECRET=$(get CODNA_SESSION_SECRET)
+CODNA_SECRETS_KEY=$(get CODNA_SECRETS_KEY)
+# People and their AI tools sign in through the Keycloak beside CoDNA.
+CODNA_OIDC_ISSUER=$url/id/realms/codna
+CODNA_OIDC_AUDIENCE=$url/mcp
+CODNA_OIDC_WEB_CLIENT_ID=codna-web
+# Whoever can sign in there has an account here: people are added in one
+# place, with ./selfhost add-person.
+CODNA_OIDC_AUTO_PROVISION=true
+EOF
+	chmod 600 "$STATE/codna.env"
+	if [ ! -f "$STATE/codna.extra.env" ]; then
+		cat >"$STATE/codna.extra.env" <<'EOF'
+# Settings of your own for CoDNA, one KEY=value a line, read after codna.env.
+# Every setting is in docs/reference/settings.md. Run ./selfhost up to apply.
+EOF
+		chmod 600 "$STATE/codna.extra.env"
+	fi
+
+	if [ "$MODE" = local ]; then
+		cat >"$STATE/Caddyfile" <<EOF
+# Written by ./selfhost up. One address: /id is the identity provider, the
+# rest is CoDNA.
+{
+	admin off
+	auto_https off
+}
+
+:$PORT {
+	@idp path /id /id/*
+	handle @idp {
+		reverse_proxy keycloak:8080
+	}
+	handle {
+		reverse_proxy $INNER
+	}
+}
+EOF
+		cat >"$STATE/compose.override.yaml" <<EOF
+# Written by ./selfhost up for $url.
+services:
+  caddy:
+    # Caddy reads its Caddyfile once, at start. This changes when the file
+    # does, so that Compose starts it afresh, and CoDNA with it.
+    labels:
+      selfhost.caddyfile: "$(cksum <"$STATE/Caddyfile" | tr -s ' \t' '-')"
+    ports:
+      # This machine only: a trial over plain HTTP is not for the network.
+      - "127.0.0.1:$PORT:$PORT"
+    volumes:
+      - "$STATE/Caddyfile:/etc/caddy/Caddyfile:ro"
+  codna:
+    env_file: &codna-settings
+      - "$STATE/codna.env"
+      - "$STATE/codna.extra.env"
+  migrate:
+    env_file: *codna-settings
+EOF
+	else
+		cat >"$STATE/Caddyfile" <<EOF
+# Written by ./selfhost up. One address: /id is the identity provider, the
+# rest is CoDNA. Caddy gets and renews the certificate for $HOST itself.
+{
+	admin off
+$([ -z "$acme" ] || printf '\temail %s\n' "$acme")
+}
+
+$HOST {
+	# The identity provider's admin console, and the API behind it, are not
+	# served at this address, to anyone: behind a load balancer every
+	# visitor arrives from the balancer, so who is asking is no test. They
+	# are reached through an SSH tunnel to the identity provider itself, as
+	# deploy/selfhost/README.md says. Its sign-in pages stay, since the
+	# console signs its admin in at this address.
+	#
+	# Of these handle blocks the first that matches answers, so this one
+	# must stay above the one for /id.
+	@idpadmin path /id/admin /id/admin/*
+	handle @idpadmin {
+		respond "Not served here." 403
+	}
+
+	@idp path /id /id/*
+	handle @idp {
+		reverse_proxy keycloak:8080
+	}
+	handle {
+		reverse_proxy $INNER
+	}
+}
+EOF
+		cat >"$STATE/compose.override.yaml" <<EOF
+# Written by ./selfhost up for $url.
+services:
+  caddy:
+    # Caddy reads its Caddyfile once, at start. This changes when the file
+    # does, so that Compose starts it afresh, and CoDNA with it.
+    labels:
+      selfhost.caddyfile: "$(cksum <"$STATE/Caddyfile" | tr -s ' \t' '-')"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    # CoDNA shares this network, and reaches the identity provider at the
+    # instance's own name: here, not out through the internet and back.
+    extra_hosts:
+      - "$HOST:127.0.0.1"
+    volumes:
+      - "$STATE/Caddyfile:/etc/caddy/Caddyfile:ro"
+  keycloak:
+    # The admin console, on this machine only: ssh -L 9080:127.0.0.1:9080.
+    environment:
+      KC_HOSTNAME_ADMIN: http://localhost:9080/id
+    ports:
+      - "127.0.0.1:9080:8080"
+  codna:
+    env_file: &codna-settings
+      - "$STATE/codna.env"
+      - "$STATE/codna.extra.env"
+  migrate:
+    env_file: *codna-settings
+EOF
+	fi
+}
+
+need_setup() {
+	[ -f "$ENV_FILE" ] || die "nothing is set up here yet: run ./selfhost up"
+	runtime
+	write_files
+}
+
+# ready: whether CoDNA answers that it is, asked from inside Caddy's network.
+ready() {
+	compose exec -T caddy wget -qO- "http://$INNER/readyz" 2>/dev/null | grep -q '"ready":true'
+}
+
+# idp <args>: keycloak-setup.py's one line of JSON, which says itself whether
+# it worked: a refusal is an answer here, not a failure of this script.
+idp() {
+	compose run --rm --no-deps -T idp-setup python3 /keycloak-setup.py "$@" 2>/dev/null | tail -n 1 || true
+}
+
+field() { printf '%s' "$1" | sed -n "s/.*\"$2\": \"\\([^\"]*\\)\".*/\\1/p"; }
+
+failed() {
+	local why
+	why=$(field "$1" error)
+	die "${why:-the identity provider did not answer; see ./selfhost logs keycloak}"
+}
+
+# --- commands -------------------------------------------------------------------
+
+cmd_up() {
+	local a_address='' a_org='' a_email='' a_name='' a_acme='' a_register='' first=0 email name out password
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--address) a_address=${2:?--address needs a value}; shift 2 ;;
+		--org) a_org=${2:?--org needs a value}; shift 2 ;;
+		--email) a_email=${2:?--email needs a value}; shift 2 ;;
+		--name) a_name=${2:?--name needs a value}; shift 2 ;;
+		--acme-email) a_acme=${2:?--acme-email needs a value}; shift 2 ;;
+		--register) a_register=yes; shift ;;
+		--no-register) a_register=no; shift ;;
+		*) usage >&2; exit 2 ;;
+		esac
+	done
+	runtime
+	mkdir -p "$STATE"
+	chmod 700 "$STATE"
+
+	if [ ! -f "$ENV_FILE" ]; then
+		first=1
+		say "Setting up CoDNA on this machine. Three questions, then it builds and starts."
+		say
+		[ -n "$a_address" ] || a_address=$(ask "Address: localhost to try it here, or a domain name for a server" "localhost:8080")
+		address "$a_address"
+		[ -n "$a_org" ] || a_org=$(ask "Organisation, as people will see it" "My company")
+		[ -n "$a_email" ] || a_email=$(ask "Your email, for the first sign-in" "")
+		[ -n "$a_email" ] || die "the first person needs an email: ./selfhost up --email you@example.com"
+		plain "the organisation" "$a_org"
+		plain "the email" "$a_email"
+		plain "the name" "$a_name"
+		printf '%s' "$a_email" | grep -Eq '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' || die "\"$a_email\" is not an email address"
+		: >"$ENV_FILE"
+		chmod 600 "$ENV_FILE"
+		{
+			say "# Written by ./selfhost up. It holds this instance's secrets: keep it with"
+			say "# the backups, and out of anything you share. Remove it and the data is"
+			say "# unreadable: CODNA_SECRETS_KEY is what stored connection secrets open with."
+		} >>"$ENV_FILE"
+		put PUBLIC_URL "$PUBLIC_URL"
+		put ORG_NAME "$a_org"
+		put FIRST_PERSON "$a_email"
+		put FIRST_PERSON_NAME "$a_name"
+		put ACME_EMAIL "$a_acme"
+		put POSTGRES_PASSWORD "$(hex 24)"
+		put TYPESENSE_API_KEY "$(hex 24)"
+		put KEYCLOAK_ADMIN_PASSWORD "$(hex 16)"
+		put CODNA_SESSION_SECRET "$(hex 32)"
+		put CODNA_SECRETS_KEY "$(hex 32)"
+	else
+		# Set up already: the secrets stay, and an answer given again replaces
+		# the one kept.
+		if [ -n "$a_address" ]; then address "$a_address"; put PUBLIC_URL "$PUBLIC_URL"; fi
+		if [ -n "$a_org" ]; then plain "the organisation" "$a_org"; put ORG_NAME "$a_org"; fi
+		if [ -n "$a_acme" ]; then put ACME_EMAIL "$a_acme"; fi
+	fi
+	put BUILD_VERSION "$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo selfhost)"
+	write_files
+
+	say
+	say "Building CoDNA and starting it at $(get PUBLIC_URL). The first time takes a few minutes."
+	compose build --quiet codna
+	compose up -d --wait --wait-timeout 900 || die "it did not start: ./selfhost status and ./selfhost logs say where it stopped"
+	local i=0
+	until ready; do
+		i=$((i + 1))
+		[ "$i" -lt 60 ] || die "CoDNA is running but not ready: see ./selfhost logs codna"
+		sleep 2
+	done
+
+	password=''
+	if [ ! -f "$STATE/first-person" ]; then
+		email=$(get FIRST_PERSON)
+		name=$(get FIRST_PERSON_NAME)
+		if [ -n "$name" ]; then out=$(idp person "$email" "$name"); else out=$(idp person "$email"); fi
+		case $out in *'"ok": true'*) ;; *) failed "$out" ;; esac
+		password=$(field "$out" password)
+		: >"$STATE/first-person"
+	fi
+
+	say
+	say "CoDNA is running at $(get PUBLIC_URL)"
+	if [ -n "$password" ]; then
+		say
+		say "  Sign in as    $(get FIRST_PERSON)"
+		say "  Password      $password"
+		say "                It works once: you choose your own as you sign in. It is not kept anywhere."
+	fi
+	say
+	say "  Add a person      ./selfhost add-person dana@example.com"
+	say "  Connect an AI     sign in, then open Connect an AI agent"
+	say "  Back it up        ./selfhost backup"
+	if [ "$first" = 1 ]; then
+		say "  The secrets       $ENV_FILE"
+	fi
+
+	# Registering is asked once, the first time, and never decided for anyone:
+	# with nobody at the terminal and no flag, nothing is sent.
+	case $a_register in
+	yes) say; register_now || true ;;
+	no) put REGISTER no ;;
+	*)
+		if [ -z "$(get REGISTER)" ] && [ -t 0 ]; then
+			say
+			register_ask || true
+		elif [ -z "$(get REGISTER)" ]; then
+			say "  Security notices  ./selfhost register"
+		fi
+		;;
+	esac
+}
+
+# --- registering with codna.me ---------------------------------------------------
+
+# json <value>: it as a JSON string. What is written here was held to one
+# line without quotes or backslashes when it was first given (plain); this
+# makes sure of it again.
+json() {
+	printf '"%s"' "$(printf '%s' "$1" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+}
+
+# register_sends: what a registration sends, as the lines shown before asking.
+register_sends() {
+	local name
+	name=$(get FIRST_PERSON_NAME)
+	say "  your email        $(get FIRST_PERSON)${name:+ ($name)}"
+	say "  the organisation  $(get ORG_NAME)"
+	say "  this address      $(get PUBLIC_URL)"
+	say "  the version       $(get BUILD_VERSION)"
+}
+
+# register_ask: the question, once. No is the answer to anything but y.
+register_ask() {
+	local reply=''
+	say "Register this CoDNA with codna.me? It is optional, and nothing changes if you don't."
+	say "We would write to you about security fixes and new versions, and you could ask us for help."
+	say "It sends, once:"
+	register_sends
+	say "CoDNA itself sends codna.me nothing, now or later."
+	printf 'Register? [y/N]: ' >&2
+	read -r reply || true
+	case $reply in
+	y | Y | yes | Yes | YES) register_now ;;
+	*)
+		put REGISTER no
+		say "Not registered. ./selfhost register does it at any time."
+		;;
+	esac
+}
+
+# register_now: sends it, and says what happened. It never stops ./selfhost
+# up: a CoDNA that could not be registered runs all the same.
+register_now() {
+	local body status out why
+	body=$(printf '{"email": %s, "name": %s, "org": %s, "address": %s, "version": %s}' \
+		"$(json "$(get FIRST_PERSON)")" "$(json "$(get FIRST_PERSON_NAME)")" "$(json "$(get ORG_NAME)")" \
+		"$(json "$(get PUBLIC_URL)")" "$(json "$(get BUILD_VERSION)")")
+	out=$STATE/register.out
+	status=''
+	if command -v curl >/dev/null 2>&1; then
+		status=$(curl -sS -m 30 -o "$out" -w '%{http_code}' -H 'Content-Type: application/json' -d "$body" "$REGISTER_URL" 2>/dev/null) || status=''
+	elif compose exec -T caddy wget -qO- --header 'Content-Type: application/json' --post-data "$body" "$REGISTER_URL" >"$out" 2>/dev/null; then
+		# Without curl on this machine, the web server's container sends it.
+		status=202
+	fi
+	case $status in
+	202)
+		put REGISTER asked
+		say "Sent. We emailed $(get FIRST_PERSON) a link: this CoDNA is registered once you follow it, within a day."
+		;;
+	*)
+		# What codna.me said was wrong, when it answered at all.
+		why=''
+		[ ! -f "$out" ] || why=$(sed -n 's/.*"error": *"\([^"]*\)".*/\1/p' "$out" | head -n 1)
+		say "It could not be registered just now${status:+ (codna.me answered $status)}${why:+: $why}"
+		say "codna.me kept nothing. ./selfhost register tries again."
+		rm -f "$out"
+		return 1
+		;;
+	esac
+	rm -f "$out"
+}
+
+cmd_register() {
+	[ $# -eq 0 ] || { usage >&2; exit 2; }
+	need_setup
+	say "This sends codna.me, once:"
+	register_sends
+	register_now
+}
+
+cmd_add_person() {
+	[ $# -ge 1 ] && [ $# -le 2 ] || { usage >&2; exit 2; }
+	need_setup
+	plain "the email" "$1"
+	local out
+	if [ $# -eq 2 ]; then plain "the name" "$2"; out=$(idp person "$1" "$2"); else out=$(idp person "$1"); fi
+	case $out in *'"ok": true'*) ;; *) failed "$out" ;; esac
+	case $out in
+	*'"made": false'*) say "$1 has a sign-in already. For a new password: ./selfhost password $1" ;;
+	*)
+		say "$1 can sign in at $(get PUBLIC_URL)"
+		say "  Password      $(field "$out" password)"
+		say "                It works once: they choose their own as they sign in. Send it to them yourself."
+		;;
+	esac
+}
+
+cmd_password() {
+	[ $# -eq 1 ] || { usage >&2; exit 2; }
+	need_setup
+	local out
+	out=$(idp password "$1")
+	case $out in *'"ok": true'*) ;; *) failed "$out" ;; esac
+	say "A new password for $1: $(field "$out" password)"
+	say "It works once: they choose their own as they sign in."
+}
+
+cmd_status() {
+	need_setup
+	compose ps
+	say
+	if ready; then say "CoDNA is ready at $(get PUBLIC_URL)"; else say "CoDNA is not ready: ./selfhost logs codna"; fi
+}
+
+cmd_logs() {
+	need_setup
+	compose logs -f --tail 100 "$@"
+}
+
+cmd_down() {
+	need_setup
+	compose down
+	say "Stopped. The data is kept: ./selfhost up starts it again."
+}
+
+cmd_backup() {
+	need_setup
+	local dir=${1:-$STATE/backups} stamp
+	stamp=$(date -u +%Y%m%dT%H%M%SZ)
+	mkdir -p "$dir"
+	chmod 700 "$dir"
+	dir=$(cd "$dir" && pwd)
+	# Both databases: CoDNA's, and the identity provider's, which holds who
+	# can sign in.
+	compose exec -T postgres pg_dumpall -U codna | gzip >"$dir/databases-$stamp.sql.gz"
+	# The files behind raw pages, images and recordings.
+	"$CONTAINER" run --rm -v "${PROJECT}_storage:/storage:ro" -v "$dir:/backup" docker.io/library/caddy:2-alpine \
+		tar czf "/backup/files-$stamp.tar.gz" -C /storage .
+	cp "$ENV_FILE" "$dir/selfhost-$stamp.env"
+	chmod 600 "$dir"/*-"$stamp".*
+	say "Backed up to $dir:"
+	say "  databases-$stamp.sql.gz   everything CoDNA and the identity provider know"
+	say "  files-$stamp.tar.gz       the files behind pages"
+	say "  selfhost-$stamp.env       the secrets, without which stored connection secrets cannot be read"
+	say "Copy them off this machine."
+}
+
+case ${1:-} in
+up) shift; cmd_up "$@" ;;
+register) shift; cmd_register "$@" ;;
+add-person) shift; cmd_add_person "$@" ;;
+password) shift; cmd_password "$@" ;;
+status) shift; cmd_status ;;
+logs) shift; cmd_logs "$@" ;;
+backup) shift; cmd_backup "$@" ;;
+down) shift; cmd_down ;;
+'' | help | -h | --help) usage ;;
+*) usage >&2; exit 2 ;;
+esac

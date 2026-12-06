@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: codna-config
+  namespace: codna
+data:
+  CODNA_ENV: "production"
+  CODNA_LOG_LEVEL: "info"
+  CODNA_ADDR: ":8080"
+  CODNA_PUBLIC_URL: "https://codna.example.com"
+  # Who this instance serves; shown in the UI and told to MCP clients.
+  CODNA_ORG_NAME: ""
+  TYPESENSE_URL: "http://typesense:8108"
+  CODNA_STORAGE_DRIVER: "local"
+  CODNA_STORAGE_PATH: "/var/lib/codna/storage"
+  # The identity provider MCP clients authenticate against (docs/adr/0012).
+  # Empty means no MCP: the endpoint rejects every request, the web UI works.
+  CODNA_OIDC_ISSUER: ""
+  CODNA_OIDC_AUDIENCE: "codna-mcp"
+  # Keep false unless the issuer is yours alone; on a shared provider every
+  # account it knows could otherwise sign in here.
+  CODNA_OIDC_AUTO_PROVISION: "false"
+  # "Continue with SSO" in the web UI: a public client at the same provider,
+  # with redirect URI <CODNA_PUBLIC_URL>/auth/callback. Empty means password
+  # sign-in only.
+  CODNA_OIDC_WEB_CLIENT_ID: ""
+  # How people connect an agent, shown on the web UI's Connect page. Only for
+  # a provider that cannot register MCP clients by itself: the client set up
+  # for MCP, whether it needs a secret (CoDNA never holds one), and the
+  # loopback port its redirect URIs allow. Empty: clients register themselves.
+  CODNA_MCP_CLIENT_ID: ""
+  CODNA_MCP_CLIENT_SECRET_REQUIRED: "false"
+  CODNA_MCP_CALLBACK_PORT: ""
+  # Revision history is kept forever and is not configurable. These two are the
+  # only time-bounded retentions -- see docs/data-model.md.
+  CODNA_PURGE_AFTER: "720h"
+  CODNA_EVENT_RETENTION: "168h"
+  # Automation sandbox limits -- see docs/automations.md.
+  CODNA_AUTOMATION_TIMEOUT: "500ms"
+  CODNA_AUTOMATION_MEMORY_LIMIT: "16MiB"
+  CODNA_AUTOMATION_MAX_ACTIONS: "50"
+  CODNA_AUTOMATION_MAX_READS: "20"
+  # Any other setting that is not a secret goes here too; docs/reference/settings.md
+  # lists them all. Secret ones are keys of the codna-secrets Secret.

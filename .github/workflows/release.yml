@@ -1,0 +1,173 @@
+# Release: binaries for the platforms people actually run CoDNA on, plus a
+# multi-architecture container image.
+#
+# Triggered by a version tag. Everything here is reproducible from the tag
+# alone -- no manual steps, no artifacts built on somebody's laptop.
+#
+# What is published is built from the tagged code and nothing else:
+#
+#   - On GitHub's runners, which are new for every job. Never on runners of
+#     our own (ci.yml's CI_RUNNER): those outlive a job, and a job that ran
+#     there before could have left something behind.
+#   - With no cache: not Go's, not npm's, not the image layers'. A cache is
+#     written by other runs, CI's among them, and a release that read one
+#     would publish whatever was put in it. A release is rare; the minutes
+#     are worth it.
+#   - Only from a tag on main. A tag on any other commit is refused.
+#   - With actions pinned to a commit, the version beside it: a tag can be
+#     moved to other code, a commit cannot.
+#
+# Who may push a v* tag is the repository's setting (a tag ruleset), not this
+# file's.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+# Each job is given what it publishes with, and no more.
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.27"
+  NODE_VERSION: "22"
+  REGISTRY: ghcr.io
+
+jobs:
+  on-main:
+    name: The tag is on main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Main is what was reviewed and what CI ran on. A tag on a branch, or on
+      # a commit nobody merged, publishes nothing.
+      - name: Refuse a tag that is not on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::${GITHUB_REF_NAME} is at ${GITHUB_SHA}, which is not on main. Nothing is published."
+            exit 1
+          fi
+
+  binaries:
+    name: Binaries
+    needs: on-main
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the release and its files
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # Tags are needed for `git describe` to produce the version the
+          # binary reports.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # The UI is embedded, so it has to be built before any binary is. One
+      # build serves every platform: it is static files.
+      - name: Build the web UI
+        run: cd web && npm ci && npm run build
+
+      - name: Cross-compile
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          COMMIT="$(git rev-parse --short HEAD)"
+          DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          LDFLAGS="-s -w \
+            -X github.com/Co-DNA/codna/internal/version.Version=${VERSION} \
+            -X github.com/Co-DNA/codna/internal/version.Commit=${COMMIT} \
+            -X github.com/Co-DNA/codna/internal/version.BuildDate=${DATE}"
+
+          mkdir -p dist
+          # The licence travels with the binary, as Apache-2.0 asks of a copy,
+          # and so do the notices of what it is built from (licenses/).
+          cp LICENSE NOTICE dist/
+          cp -R web/static/licenses dist/licenses
+          # CGO_ENABLED=0 throughout: the whole single-binary story depends on
+          # it, and the QuickJS sandbox is wasm precisely so this stays true.
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            GOOS="${target%/*}"; GOARCH="${target#*/}"
+            echo "building ${GOOS}/${GOARCH}"
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
+              go build -trimpath -ldflags="$LDFLAGS" -o "dist/codna" ./cmd/codna
+            tar -czf "dist/codna_${VERSION}_${GOOS}_${GOARCH}.tar.gz" -C dist codna LICENSE NOTICE licenses
+            rm dist/codna
+          done
+
+          cd dist && sha256sum *.tar.gz > checksums.txt
+
+      - name: Smoke-test the native binary
+        run: |
+          tar -xzf "dist/codna_${GITHUB_REF_NAME}_linux_amd64.tar.gz" -C /tmp
+          /tmp/codna version
+          # A help screen that exits non-zero means the binary is broken in a
+          # way no unit test would have caught.
+          /tmp/codna help > /dev/null
+
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          files: |
+            dist/*.tar.gz
+            dist/checksums.txt
+          generate_release_notes: true
+          draft: false
+
+  image:
+    name: Container image
+    needs: on-main
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # the image, to ghcr.io
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+
+      # arm64 as well as amd64: a knowledge base for one company runs
+      # comfortably on a small ARM instance, and that is the cheapest way to
+      # host it.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Containerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Every layer built here, now, from base images pulled now.
+          no-cache: true
+          pull: true
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            COMMIT=${{ github.sha }}

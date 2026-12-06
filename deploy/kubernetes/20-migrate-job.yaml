@@ -1,0 +1,61 @@
+# Migrations run as a Job, not as an initContainer on the Deployment.
+#
+# goose takes no lock by default, so two replicas starting at once could both
+# try to apply the same migration. A Job runs exactly once per rollout, which
+# removes the race entirely.
+#
+# On a first install the server restarts until this Job has finished, which is
+# harmless. On an upgrade, run the Job first and let it finish: a Job's spec
+# cannot be changed in place, so delete the old one, then apply this one by its
+# label. The README has the commands.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: codna-migrate
+  namespace: codna
+  labels:
+    app.kubernetes.io/name: codna
+    app.kubernetes.io/component: migrate
+  annotations:
+    description: "Applies pending schema migrations from the binary's embedded copy"
+spec:
+  # Six tries spread over about ten minutes: enough for a database that is
+  # still starting, as the in-cluster one is on a first install.
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: codna
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: ghcr.io/co-dna/codna:0.1.0
+          args: ["migrate", "up"]
+          envFrom:
+            - configMapRef:
+                name: codna-config
+          env:
+            # The two settings the command will not start without, and no
+            # others. The session secret is deliberately not given here -- a
+            # migration has no business holding it.
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: codna-secrets, key: DATABASE_URL }
+            - name: TYPESENSE_API_KEY
+              valueFrom:
+                secretKeyRef: { name: codna-secrets, key: TYPESENSE_API_KEY }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: "50m", memory: "64Mi" }
+            limits:   { memory: "256Mi" }

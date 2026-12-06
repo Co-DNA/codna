@@ -1,0 +1,1443 @@
+/* CoDNA design tokens.
+ *
+ * A knowledge base is read far more than it is operated, so the defaults here
+ * favour reading: a bounded measure, generous line height, and restrained
+ * colour. What a person reads and acts on is ink; one colour, the strand,
+ * means only "an AI read or wrote this", and CoDNA's own name and mark.
+ *
+ * Every colour is written once with light-dark(). Which side applies follows
+ * color-scheme: an explicit choice on <html data-theme> wins, and without one
+ * the operating system decides. The token names are shared with the console;
+ * values may change, names stay. */
+
+/* Georgian, the same on every platform: Noto Sans Georgian, variable, only
+   its Georgian letters (OFL; the licence is served at
+   /licenses/OFL-NotoSansGeorgian.txt, from static/licenses). The range
+   keeps it from downloading on a page with no Georgian on it. */
+@font-face {
+  font-family: "CoDNA Georgian";
+  src: url("./lib/fonts/noto-sans-georgian-var.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 95%;
+  unicode-range: U+0589, U+10A0-10FF, U+1C90-1CBF, U+2D00-2D2F, U+2E31;
+}
+
+/* CoDNA Sans, the interface and the page: Inter 4, variable (fontsource-
+   variable 5.2.8, OFL, /licenses/OFL-Inter.txt). Bundled so every platform
+   draws the same letters: on system fonts a Windows laptop showed Segoe
+   where a Mac showed San Francisco, and no screen looked the same twice.
+   Latin downloads first; the extended file only for a name that needs it,
+   the italic only where a page has one. */
+@font-face {
+  font-family: "CoDNA Sans";
+  src: url("./lib/fonts/inter-var.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "CoDNA Sans";
+  src: url("./lib/fonts/inter-ext-var.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "CoDNA Sans";
+  src: url("./lib/fonts/inter-var-italic.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* CoDNA Mono: Victor Mono 1.5.6, variable, Latin (OFL,
+   /licenses/OFL-VictorMono.txt), sized to 85% so its x-height sits on Dank Mono's and
+   the type scale holds whichever font loads. Its italic is cursive, like
+   Dank's: code comments use it. */
+@font-face {
+  font-family: "CoDNA Mono";
+  src: url("./lib/fonts/victor-mono-var.woff2") format("woff2");
+  font-weight: 100 700;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 85%;
+}
+@font-face {
+  font-family: "CoDNA Mono";
+  src: url("./lib/fonts/victor-mono-var-italic.woff2") format("woff2");
+  font-weight: 100 700;
+  font-style: italic;
+  font-display: swap;
+  size-adjust: 85%;
+}
+/* Georgian in mono: the same file as CoDNA Georgian, so it downloads once,
+   at the size that sits beside the mono's letters. */
+@font-face {
+  font-family: "CoDNA Mono Georgian";
+  src: url("./lib/fonts/noto-sans-georgian-var.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 89%;
+  unicode-range: U+0589, U+10A0-10FF, U+1C90-1CBF, U+2D00-2D2F, U+2E31;
+}
+/* Dank Mono is a paid font. It is named here through local() only: whoever
+   has it installed sees it, everyone else sees CoDNA Mono. Its files are
+   never shipped. */
+@font-face { font-family: "CoDNA Dank"; src: local("Dank Mono Regular"), local("DankMono-Regular"); font-style: normal; font-weight: 400; }
+@font-face { font-family: "CoDNA Dank"; src: local("Dank Mono Italic"), local("DankMono-Italic"); font-style: italic; font-weight: 400; }
+/* Victor's arrows, command key and box drawing in Dank's wider cell, for
+   the glyphs Dank does not have; only in the Dank stack below. */
+@font-face {
+  font-family: "CoDNA Mono Fill";
+  src: url("./lib/fonts/victor-mono-fill.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 100.9%;
+  unicode-range: U+2190-21FF, U+2300-23FF, U+2500-25FF;
+}
+
+:root {
+  color-scheme: light dark;
+
+  --font-sans: "CoDNA Georgian", "CoDNA Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --font-mono: "CoDNA Mono", "CoDNA Mono Georgian", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* A reading measure: a 720px column, about 80 characters of page text.
+     Every page is this wide, so a title never moves sideways between pages;
+     the outline floats at the window's right edge rather than taking a rail. */
+  --measure: 45rem;
+
+  /* The type scale, at a 16px root. Labels and counts; meta, tags and
+     captions; all UI; page text; then h3, h2, h1 and a page's title. */
+  --step--2: 0.75rem;
+  --step--1: 0.8125rem;
+  --step-0: 0.875rem;
+  --step-1: 1rem;
+  --step-2: 1.25rem;
+  --step-3: 1.5rem;
+  --step-4: 1.875rem;
+  --step-title: 2.5rem;
+  --step-code: 0.9375rem;
+  --leading-ui: 1.43;
+  --leading-page: 1.5;
+  --leading-heading: 1.3;
+  /* The space between blocks on a page: Notion's 16px, in every language.
+     The editor draws a blank line that tall (editor/livePreview.ts marks
+     it, liveTheme.ts sizes it), so editing moves nothing. */
+  --block-gap: 1rem;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  /* Small: inline code, tags, crumbs. Default: buttons, rows, inputs.
+     Large: menus, popovers, cards. Extra large: the palette and dialogs.
+     The largest: the box a message is written in. Full: pills. */
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+  --radius-full: 999px;
+
+  /* Controls: a button, and the input beside it. Small is for a row's own
+     actions, large for the one action a screen is for. */
+  --control-h: 32px;
+  --control-h-sm: 24px;
+  --control-h-lg: 40px;
+  --input-h: 36px;
+
+  /* Motion: a hover or a press; a menu, a tab or a popover; a panel or a
+     page. One curve, quick out of the gate, for whatever answers a person. */
+  --dur-1: 100ms;
+  --dur-2: 160ms;
+  --dur-3: 240ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Layout. Every page's column is the reading measure; a page that wants
+     a narrower measure for some of its parts narrows those, at the same
+     left edge. */
+  /* The sidebar is as wide as its edge was dragged to (lib/sidebarWidth.ts
+     sets --sidebar-chosen on the root), but never so wide that the page
+     beside it is left less than 560px. */
+  --sidebar-chosen: 248px;
+  --sidebar-w: min(var(--sidebar-chosen), max(248px, 100vw - 560px));
+  --content-max: var(--measure);
+  /* The top bar, on every width. */
+  --topbar-h: 48px;
+
+  /* Neutral surfaces with no colour cast. The page is white (near-black in
+     dark); the sidebar is a shade off it; code, table heads, diffs and
+     diagram fills sit on --bg-code. */
+  --bg:            light-dark(#ffffff, #191919);
+  --bg-raised:     light-dark(#ffffff, #252525);
+  --bg-sunken:     light-dark(#f9f8f7, #202020);
+  --bg-code:       light-dark(#f7f6f3, #202020);
+  /* State is a fill over whatever is underneath: hover, the current row or
+     an on state (never stacked with hover), and pressed. */
+  --bg-hover:      light-dark(rgb(33 27 23 / 0.05), rgb(255 255 255 / 0.055));
+  --bg-active:     light-dark(rgb(33 27 23 / 0.06), rgb(255 255 255 / 0.08));
+  --bg-pressed:    light-dark(rgb(33 27 23 / 0.12), rgb(255 255 255 / 0.12));
+  /* Opaque on purpose: diagrams read it as a colour and drop alpha. */
+  --border:        light-dark(#e6e5e3, #333331);
+  /* Input, checkbox and select edges: 3:1 or more on every surface they
+     sit on, a hovered sidebar row included. */
+  --border-strong: light-dark(#84837e, #807f7a);
+  /* A button's own edge. In light it is the hairline, with the small shadow
+     under it; in dark no shadow shows and the hairline is lost on a dialog,
+     where the button's fill is the dialog's, so the edge is strong enough
+     to be the button's shape by itself: 3 to 1 on a dialog, more on the
+     page. Still quieter than a field's edge (--border-strong). */
+  --border-control: light-dark(#e6e5e3, #706f6b);
+
+  --text:          light-dark(#2c2c2b, #f0efed);
+  --text-muted:    light-dark(#5f5e59, #ada9a3);
+  /* Faint text carries timestamps, addresses and hints in small type; it
+     has to hold AA (4.5:1) on every surface it sits on, including hover
+     and the current sidebar row. */
+  --text-faint:    light-dark(#686763, #9b9a97);
+
+  /* What a person acts on: the one primary button, ticked boxes, switches,
+     counts. Ink, as the text is. */
+  --accent:        light-dark(#2c2c2b, #f0efed);
+  --accent-hover:  light-dark(#111110, #ffffff);
+  --accent-bg:     light-dark(rgb(33 27 23 / 0.06), rgb(255 255 255 / 0.08));
+  --on-accent:     light-dark(#ffffff, #191919);
+  /* Focus: 2px of ink, outside a control and inset in a row. On an inverse
+     surface (the toast) the light one. */
+  --focus:         light-dark(#2c2c2b, #f0efed);
+  --focus-inverse: #f0efed;
+  /* Links are text with a solid underline, which turns the text's colour on
+     hover. */
+  --link-line:     light-dark(#84837e, #807f7a);
+  --selection:     light-dark(rgb(35 131 226 / 0.22), rgb(35 131 226 / 0.40));
+  /* The 2px ink bar at a row's left that marks where you are, or the row a
+     key has chosen: straight, 2px in, whatever the row's corners. Used as
+     a background layer over the row's fill. */
+  --ink-bar: linear-gradient(var(--accent), var(--accent)) 2px 50% / 2px calc(100% - 12px) no-repeat;
+  /* Raw's colour, for its space icon. */
+  --c-brown:       light-dark(#8a5638, #d0a184);
+  /* The page palette: a fill and an ink for each, for callouts and tags. */
+  --c-gray-bg:     light-dark(#f0efed, #333332);
+  --c-gray:        light-dark(#6b6965, #a8a5a0);
+  --c-green-bg:    light-dark(#e8f1ec, #28372e);
+  --c-green:       light-dark(#276b45, #74c495);
+  --c-purple-bg:   light-dark(#f3ebf9, #362c3d);
+  --c-purple:      light-dark(#7349a3, #bb9ae6);
+  --c-orange-bg:   light-dark(#fbebde, #453223);
+  --c-orange:      light-dark(#a64d12, #eb9b5e);
+  --c-red-bg:      light-dark(#fce9e7, #432c29);
+  --c-red:         light-dark(#b0392f, #ef8a80);
+  --c-blue-bg:     light-dark(#e3f0ff, #263343);
+  --c-blue:        light-dark(#2b65a3, #7fb2ea);
+  --c-pink-bg:     light-dark(#fee8f5, #422b36);
+  --c-pink:        light-dark(#a63c71, #e88bb8);
+  /* The toast: dark in both themes. */
+  --toast-bg:      light-dark(#2c2c2b, #383836);
+  --toast-text:    #f0efed;
+  --toast-ok:      #7ed69a;
+  --toast-err:     #f3a39b;
+  /* A highlight: what a search matched, and <mark> on a page. */
+  --mark-bg:       light-dark(#f9f3dc, #433b27);
+  --mark-strong:   light-dark(#d9b84a, #a88a2e);
+  /* The strand: an AI read or wrote this, and CoDNA's DNA. Never a button, a
+     link, focus or a status. Only the files strand.test.ts allows use it. */
+  --strand:        light-dark(#0d6e6e, #4db6ac);
+  --strand-hover:  light-dark(#0a5757, #6ec9bf);
+  --strand-bg:     light-dark(#e3f0ef, #1c3533);
+  --on-strand:     light-dark(#ffffff, #0f1f1e);
+  /* The still helix of the empty states: decorative, so below text
+     contrast. People's strand in muted ink, the AI's in the strand. */
+  --dna-rung:      light-dark(#c9c8c3, #4a4946);
+  --dna-dust:      light-dark(#b5b4ae, #5c5b57);
+  --dna-people:    var(--text-muted);
+  --dna-ai:        var(--strand);
+
+  --danger:        light-dark(#a33a2a, #e08374);
+  --danger-bg:     light-dark(#fbecea, #331c19);
+  /* The solid button that confirms a deletion. */
+  --danger-fill:   light-dark(#a33a2a, #9e3b30);
+  --on-danger:     #ffffff;
+  --warn:          light-dark(#8a6410, #d9a441);
+  --warn-bg:       light-dark(#fdf3e0, #2e2413);
+  --success:       light-dark(#197532, #56d364);
+  --success-bg:    light-dark(#e6f4ea, #12301a);
+
+  --diff-add:    var(--success);
+  --diff-add-bg: color-mix(in srgb, var(--success) 12%, transparent);
+  --diff-del:    var(--danger);
+  --diff-del-bg: color-mix(in srgb, var(--danger) 12%, transparent);
+
+  /* Code, in fences and in the editor: one restrained vocabulary. */
+  --code-keyword: light-dark(#7a3e9d, #c792ea);
+  --code-string:  light-dark(#1e6b3a, #7ec699);
+  --code-comment: light-dark(#6a6a64, #8b8b86);
+  --code-number:  light-dark(#a35a00, #e3a35c);
+  --code-type:    light-dark(#5f5e59, #ada9a3);
+  /* Inline code: a quiet fill, the text in the page's own colour. */
+  --code-inline-bg: light-dark(rgb(33 27 23 / 0.06), rgb(255 255 255 / 0.07));
+
+  /* What floats has no border of its own: its edge is the 1px ring inside
+     the shadow. Each floating surface keeps a transparent 1px border, so it
+     still has an edge in forced colours, where shadows are not drawn. */
+  --ring:      light-dark(rgb(42 28 0 / 0.07), #383836);
+  /* Under a button with an edge: enough to lift it off the page, no more. */
+  --shadow-xs: 0 1px 2px light-dark(rgb(25 25 25 / 0.05), rgb(0 0 0 / 0.3));
+  --shadow-sm: 0 0 0 1px var(--ring), 0 2px 4px light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.2));
+  --shadow:    var(--shadow-sm);
+  --shadow-md: 0 0 0 1px var(--ring), 0 2px 6px light-dark(rgb(25 25 25 / 0.03), rgb(0 0 0 / 0.25)),
+    0 8px 12px light-dark(rgb(25 25 25 / 0.04), rgb(0 0 0 / 0.2));
+  --shadow-lg: 0 0 0 1px var(--ring), 0 5px 8px light-dark(rgb(25 25 25 / 0.03), rgb(0 0 0 / 0.25)),
+    0 20px 24px light-dark(rgb(25 25 25 / 0.05), rgb(0 0 0 / 0.3));
+  --shadow-xl: 0 0 0 1px var(--ring), 0 4px 12px light-dark(rgb(25 25 25 / 0.14), rgb(0 0 0 / 0.35)),
+    0 24px 48px light-dark(rgb(25 25 25 / 0.24), rgb(0 0 0 / 0.45));
+  --backdrop:  light-dark(rgb(15 15 15 / 0.4), rgb(0 0 0 / 0.6));
+}
+:root[data-theme="light"] { color-scheme: light; }
+/* Set before first paint by app.html, from what lib/mono.ts found last time,
+   so Dank's wider cell never shifts a page as it loads. */
+:root[data-mono="dank"] { --font-mono: "CoDNA Dank", "CoDNA Mono Fill", "CoDNA Mono Georgian", ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+@media (max-width: 600px) {
+  :root { --step-title: 2rem; --step-4: 1.625rem; --step-3: 1.3125rem; --step-2: 1.125rem; }
+}
+/* Georgian reads with more leading and no tracking. The block gap stays
+   1rem: the editor's blank line is that tall whatever the leading. */
+:lang(ka) { --leading-page: 1.7; --leading-heading: 1.4; letter-spacing: 0; }
+
+*, *::before, *::after { box-sizing: border-box; }
+
+/* The window does not bounce past its ends: the sidebar and the chat are
+   held to it (sticky), and a bounce carried them off, showing a gap above. */
+html { -webkit-text-size-adjust: 100%; overscroll-behavior-y: none; }
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--step-0);
+  line-height: var(--leading-ui);
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+a:hover { color: var(--text); text-decoration-color: currentColor; }
+
+/* The name: CoDNA, its DNA in the strand, as on codna.me. */
+.dna { color: var(--strand); }
+
+::selection { background: var(--selection); }
+
+button, input, select, textarea { font: inherit; color: inherit; }
+
+h1, h2, h3, h4 { line-height: 1.25; font-weight: 600; margin: 0; }
+
+/* A page's title, on documents and on every screen of its own. Forms and
+   settings use the smaller one. */
+.page-title { font-size: var(--step-title); font-weight: 700; line-height: 1.2; letter-spacing: -0.015em; }
+.page-title-sm { font-size: var(--step-3); font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
+.page-title:lang(ka), .page-title-sm:lang(ka) { font-weight: 600; line-height: 1.3; letter-spacing: 0; }
+
+/* Small labels over a group: sentence case, never capitals. Not .label:
+   menus and the sidebar tree call their own parts that, and a global rule
+   by that name made their item and folder names small and faint. */
+.group-label { font-size: var(--step--2); font-weight: 500; color: var(--text-faint); letter-spacing: 0; }
+
+/* Mono is the voice of what an AI receives or a person types exactly:
+   addresses, ids, tokens, code. Never titles, body text, names, buttons or
+   dates. Dank has no bold, so nothing is synthesised, and nothing is joined
+   into a ligature (wiki:support/* is not a comment), except in fenced code. */
+code, pre, samp, .mono, .addr {
+  font-family: var(--font-mono);
+  font-weight: 450;
+  font-synthesis: none;
+  font-variant-ligatures: none;
+}
+code { font-size: 0.95em; }
+/* Code in a sentence asks for no line of its own: with the text's leading
+   on a second font, a line holding code stood 2px taller than the others. */
+:not(pre) > code { line-height: 1; }
+pre { font-size: var(--step-code); line-height: 1.6; }
+pre code { font-size: inherit; }
+.addr { overflow-wrap: anywhere; }
+
+kbd {
+  font: inherit;
+  font-size: var(--step--1);
+  padding: 0 0.4em;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--bg-code);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* Icons scale with the text they sit beside; icon-only controls are 36px
+   targets with 20px glyphs. Lucide marks a bare icon aria-hidden itself. */
+svg.lucide { width: 1.1em; height: 1.1em; stroke-width: 1.75; flex: none; vertical-align: -0.2em; }
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--dur-1), color var(--dur-1);
+}
+.icon-btn:hover { background: var(--bg-hover); color: var(--text); }
+.icon-btn:active { background: var(--bg-pressed); }
+.icon-btn > svg.lucide { width: 18px; height: 18px; }
+@media (pointer: coarse) { .icon-btn { width: 36px; height: 36px; } }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 100;
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  transform: translateY(-300%);
+}
+.skip-link:focus { transform: none; }
+
+dialog {
+  border: 1px solid transparent;
+  padding: 0;
+  background: var(--bg-raised);
+  color: var(--text);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xl);
+}
+dialog::backdrop { background: var(--backdrop); }
+/* A dialog arrives and leaves the same way: it fades, and settles 6px into
+   place. Leaving needs display and the top layer held for as long as the
+   fade (allow-discrete). The drawer and the share popover move in their own
+   ways. */
+dialog:not(.drawer, .share-pop) {
+  opacity: 0;
+  translate: 0 -6px;
+  transition: opacity var(--dur-2) var(--ease-out), translate var(--dur-2) var(--ease-out),
+    overlay var(--dur-2) allow-discrete, display var(--dur-2) allow-discrete;
+}
+dialog:not(.drawer, .share-pop)[open] { opacity: 1; translate: 0 0; }
+@starting-style { dialog:not(.drawer, .share-pop)[open] { opacity: 0; translate: 0 -6px; } }
+dialog:not(.drawer, .share-pop)::backdrop {
+  opacity: 0;
+  transition: opacity var(--dur-2), overlay var(--dur-2) allow-discrete, display var(--dur-2) allow-discrete;
+}
+dialog:not(.drawer, .share-pop)[open]::backdrop { opacity: 1; }
+@starting-style { dialog:not(.drawer, .share-pop)[open]::backdrop { opacity: 0; } }
+
+/* --- navigation: one move, and the shell stays still -------------------- */
+
+/* Going to another page (routes/+layout.svelte starts it), the bar, the
+   sidebar and the chat do not move: only the page crosses over, the old one
+   fading as the new one rises 6px into place. Going back, it comes down
+   instead; between two pages of a kind it only fades. Where less motion is
+   asked for, the layout starts no transition at all. */
+#main { view-transition-name: page; }
+::view-transition-group(*) { animation-duration: var(--dur-2); animation-timing-function: var(--ease-out); }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(page) { animation: page-out var(--dur-1) ease-in both; }
+::view-transition-new(page) { animation: page-in var(--dur-3) var(--ease-out) both; }
+@keyframes page-out { to { opacity: 0; } }
+@keyframes page-in { from { opacity: 0; transform: translateY(var(--page-shift, 6px)); } }
+:root[data-nav="back"] { --page-shift: -6px; }
+:root[data-nav="swap"] { --page-shift: 0px; }
+/* A page opened from a list's row: the row's title is the one thing that is
+   the same on both sides, so it grows into the page's title while the rest
+   crosses over. The layout names the row's title for that one move and
+   marks the root; the page's title takes the name only then, as wide as its
+   words, so no other move leaves a title behind. Each picture keeps its own
+   shape as the box grows: the letters are scaled, never stretched. */
+:root[data-nav-title] .doc header .page-title { view-transition-name: title; width: fit-content; max-width: 100%; }
+::view-transition-group(title) { animation-duration: var(--dur-3); }
+::view-transition-old(title), ::view-transition-new(title) { height: 100%; width: auto; }
+
+/* Where less motion is asked for, nothing transitions at all. Not "in a
+   hundredth of a millisecond": with any duration, every style change on
+   every element is a transition that begins at its old value, so a menu
+   made visible and focused in the same breath was still hidden when focus
+   was asked for, and nothing in it could take it. Animations run once, to
+   their end, in no time. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* --- shared primitives -------------------------------------------------- */
+
+/* A button looks like one: 32px, 14/500, an edge and a raised fill, so it
+   never reads as a line of text. Every variant keeps a 1px border, so they
+   share one outer box and have an edge in forced colours. One ink primary
+   per screen. Quiet is for where an edge on each would be noise: a row's
+   own actions, a toolbar, the small ones. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--control-h);
+  padding: 0 11px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-xs);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--step-0);
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background var(--dur-1), border-color var(--dur-1), scale var(--dur-1);
+  white-space: nowrap;
+}
+.btn > svg.lucide { width: 16px; height: 16px; flex: none; }
+.btn:not(.btn-primary, .btn-danger-fill) > svg.lucide { color: var(--text-muted); }
+.btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 5%, var(--bg-raised)); }
+.btn:active:not(:disabled) { background: color-mix(in srgb, var(--text) 10%, var(--bg-raised)); scale: 0.98; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-lg { min-height: var(--control-h-lg); padding: 0 15px; }
+
+.btn-quiet, .btn.small {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.btn-quiet { padding: 0 7px; }
+.btn.small { min-height: var(--control-h-sm); padding: 0 5px; font-size: var(--step--1); }
+:is(.btn-quiet, .btn.small):not(.btn-primary, .btn-outline, .btn-danger-fill):hover:not(:disabled) { background: var(--bg-hover); }
+:is(.btn-quiet, .btn.small):not(.btn-primary, .btn-outline, .btn-danger-fill):active:not(:disabled) { background: var(--bg-pressed); }
+
+.btn-primary, .btn-primary.small {
+  border-color: transparent;
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--on-accent);
+}
+.btn-primary:hover:not(:disabled), .btn-primary:active:not(:disabled) { background: var(--accent-hover); }
+/* Once the one button with an edge, beside a primary in a dialog. Every
+   button has the edge now; the name stays for the markup that uses it. */
+.btn-outline, .btn-outline.small { border-color: var(--border-control); background: var(--bg-raised); box-shadow: var(--shadow-xs); }
+.btn-outline.small:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 5%, var(--bg-raised)); }
+
+.btn-danger { color: var(--danger); }
+.btn.btn-danger:hover:not(:disabled), .btn.btn-danger.small:hover:not(:disabled) { background: var(--danger-bg); }
+.btn-danger-fill, .btn-danger-fill.small { border-color: transparent; background: var(--danger-fill); box-shadow: none; color: var(--on-danger); }
+.btn-danger-fill:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-fill) 88%, black); }
+
+/* A link dressed as a button keeps a button's look. Without these the link
+   rules underline it, and on hover colour its text like the accent -- on a
+   primary button, the colour of its own background, so the label vanished. */
+a.btn, a.btn:hover { text-decoration: none; color: var(--text); }
+a.btn-primary, a.btn-primary:hover { color: var(--on-accent); }
+a.btn-danger, a.btn-danger:hover { color: var(--danger); }
+
+/* Inputs keep a real 1px edge, strong enough to find an empty field by:
+   36px, 14px, on the raised colour. */
+.input {
+  width: 100%;
+  min-height: var(--input-h);
+  padding: 8px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  font-size: var(--step-0);
+  line-height: 18px;
+}
+.input::placeholder { color: var(--text-faint); }
+.input:focus { outline: 2px solid var(--focus); outline-offset: -1px; border-color: transparent; }
+/* A select draws its own chevron, the same on every system; forced colours
+   keep the system's. */
+select.input {
+  appearance: none;
+  padding-right: 28px;
+  background: var(--bg-raised) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23848378' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 8px center / 14px no-repeat;
+}
+@media (forced-colors: active) {
+  select.input { appearance: auto; background-image: none; padding-right: 9px; }
+}
+
+/* Tags: 20px, the text on a fill from the tag's name (tagColor.ts), the
+   same on every screen: gray, blue, purple or pink, never the AI's, a
+   warning's or danger's colour. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--tag-bg, var(--c-gray-bg));
+  color: var(--text);
+  font-size: var(--step--1);
+  white-space: nowrap;
+}
+a.tag { text-decoration: none; }
+a.tag:hover { color: var(--text); filter: brightness(0.96); }
+@media (forced-colors: active) { .tag { border: 1px solid CanvasText; } }
+
+.muted { color: var(--text-muted); }
+.faint { color: var(--text-faint); }
+.small { font-size: var(--step--1); }
+
+.space-badge {
+  display: inline-block;
+  padding: 0.05rem 0.4rem;
+  border-radius: var(--radius);
+  font-size: var(--step--1);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+/* The three spaces are colour-coded consistently everywhere, because "is this
+   evidence or is this a conclusion" is the first thing to know about a
+   document. */
+.space-raw { background: var(--warn-bg); color: var(--warn); }
+.space-wiki { background: var(--accent-bg); color: var(--accent); }
+.space-output { background: var(--bg-code); color: var(--text-muted); }
+
+.card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+}
+
+.stack > * + * { margin-top: var(--space-3); }
+
+.notice {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg-code);
+  font-size: var(--step--1);
+}
+.notice-error { border-color: color-mix(in srgb, var(--danger) 35%, transparent); background: var(--danger-bg); color: var(--danger); }
+.notice-warn { border-color: color-mix(in srgb, var(--warn) 35%, transparent); background: var(--warn-bg); color: var(--warn); }
+
+/* Tables: hover rather than zebra, this is a reading tool, not a ledger. */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--step-0); }
+.table th {
+  text-align: left;
+  font-weight: 500;
+  font-size: var(--step--1);
+  color: var(--text-muted);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-strong);
+  white-space: nowrap;
+}
+.table td { padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); vertical-align: middle; }
+.table tbody tr:hover { background: var(--bg-hover); }
+.table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.table .actions { text-align: right; white-space: nowrap; }
+
+/* --- rendered markdown -------------------------------------------------- */
+
+.prose {
+  max-width: var(--measure);
+  font-size: var(--step-1);
+  line-height: var(--leading-page);
+}
+.prose > * + * { margin-top: var(--block-gap); }
+/* Above a heading: the block gap and a little more, as the editor's blank
+   line and the heading line's own padding (liveTheme.ts). Below: 4px, then
+   the gap. Mirrored there; a change to one belongs in the other. */
+.prose :is(h1, h2, h3, h4, h5, h6) { line-height: var(--leading-heading); padding-bottom: var(--space-1); }
+.prose h1 { font-size: var(--step-4); letter-spacing: -0.01em; margin-top: calc(var(--block-gap) + 1.25rem); }
+.prose h2 { font-size: var(--step-3); margin-top: calc(var(--block-gap) + 1rem); }
+.prose h3 { font-size: var(--step-2); margin-top: calc(var(--block-gap) + 0.5rem); }
+.prose :is(h4, h5, h6) { font-size: var(--step-1); font-weight: 600; }
+.prose :is(h1, h2, h3):first-child { margin-top: 0; }
+.prose :is(h1, h2, h3, h4):lang(ka) { letter-spacing: 0; }
+.prose h2:lang(ka) { font-weight: 700; }
+/* Anchored headings land clear of the sticky top bar on phones. */
+.prose :is(h1, h2, h3, h4) { scroll-margin-top: calc(var(--topbar-h) + var(--space-4)); }
+/* A heading the … menu's "On this page" went to holds focus, so a screen
+   reader reads on from it; it is not a control, and draws no ring. */
+.prose :is(h1, h2, h3, h4, h5, h6)[tabindex="-1"]:focus { outline: none; }
+/* Zero specificity, so the browser's own margins go but the spacing between
+   blocks above stays: paragraphs, lists and quotes are spaced like everything
+   else. (As a plain selector this outranked `> * + *` and ran paragraphs
+   together, and a quote into the list above it.) The live editor
+   (editor/liveTheme.ts) spaces paragraphs by a blank line. */
+:where(.prose) :where(p, ul, ol, blockquote) { margin: 0; }
+/* The paragraphs of a quote, or of a list item, are paragraphs too. */
+.prose blockquote > * + *, .prose li > p + p { margin-top: var(--block-gap); }
+/* Lists hang in a 26px marker column: disc, then circle, then square. The
+   editor's lines step in by the same (liveTheme.ts). */
+.prose ul, .prose ol { padding-left: 26px; }
+.prose ul { list-style-type: disc; }
+.prose ul ul { list-style-type: circle; }
+.prose ul ul ul { list-style-type: square; }
+.prose li + li { margin-top: var(--space-1); }
+/* Tasks: a 16px box, filled with the accent when ticked; a ticked task
+   reads as done. */
+.prose input[type='checkbox'] { accent-color: var(--accent); width: 16px; height: 16px; margin: 0 6px 0 0; vertical-align: -3px; }
+.prose li:has(> input[type='checkbox']:checked) { color: var(--text-muted); text-decoration: line-through; text-decoration-color: var(--text-faint); }
+/* A quote: a bar in the text's own colour, the text as the page's. */
+.prose blockquote {
+  padding-left: 14px;
+  border-left: 3px solid currentColor;
+  color: var(--text);
+}
+.prose mark { background: var(--mark-bg); color: var(--text); border-radius: 2px; padding: 0 1px; }
+/* A comment's passage (adr/0048): underlined in the mark's own colour, and
+   brought out while its thread is in hand. */
+.prose mark.comment-mark { padding: 0; border-radius: 0; border-bottom: 2px solid var(--mark-strong); cursor: pointer; }
+.prose mark.comment-mark.active { background: color-mix(in srgb, var(--mark-strong) 35%, transparent); }
+
+/* Callouts: GitHub's alerts (markdown.ts makes them from "> [!NOTE]" and
+   the rest). An icon column, the kind's label, then what it says; each
+   kind its own icon shape, so colour is not the only cue. */
+.prose .callout {
+  display: grid; grid-template-columns: 22px 1fr; column-gap: 8px;
+  padding: 12px 16px 12px 12px;
+  border: 1px solid transparent; border-radius: var(--radius-lg);
+  background: var(--c-gray-bg); color: var(--text);
+}
+.prose .callout::before {
+  content: ""; grid-row: 1; width: 18px; height: 18px; margin-top: 3px; justify-self: center;
+  background: var(--c-gray); mask: var(--icon) center / contain no-repeat;
+}
+.prose .callout > * { grid-column: 2; margin: 0; }
+/* Its paragraphs are a block gap apart, as everywhere on the page and as
+   the editor's ">" line between them. */
+.prose .callout > * + * { margin-top: var(--block-gap); }
+.prose .callout > .callout-label + * { margin-top: 2px; }
+.prose .callout-label { font-size: var(--step-0); font-weight: 600; line-height: 24px; }
+/* The same callout while editing: livePreview.ts gives each of its lines
+   these classes. The fill on every line, the icon and the label on the
+   first, the text past the icon column, and the box's 1px edge and padding
+   at its ends, so editing moves nothing. */
+.cm-content .cm-line.cm-md-callout { position: relative; padding: 0 17px 0 43px; background: var(--c-gray-bg); color: var(--text); }
+.cm-content .cm-line.cm-md-callout-first {
+  padding-top: 13px; padding-bottom: 2px;
+  font-size: var(--step-0); font-weight: 600; line-height: 24px;
+  border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg);
+}
+.cm-content .cm-line.cm-md-callout-last { padding-bottom: 13px; border-bottom-left-radius: var(--radius-lg); border-bottom-right-radius: var(--radius-lg); }
+.cm-content .cm-line.cm-md-callout-first::before {
+  content: ""; position: absolute; left: 15px; top: 16px; width: 18px; height: 18px;
+  background: var(--c-gray); mask: var(--icon) center / contain no-repeat;
+}
+/*! The callout icons are Lucide's (info, lightbulb, message-square-warning,
+   triangle-alert, octagon-alert). ISC License, Copyright (c) 2026 Lucide Icons
+   and Contributors. Permission to use, copy, modify, and/or distribute this
+   software for any purpose with or without fee is hereby granted, provided
+   that the above copyright notice and this permission notice appear in all
+   copies. info, triangle-alert and octagon-alert are also Feather's: The MIT
+   License (MIT), Copyright (c) 2013-present Cole Bemis. Permission is hereby
+   granted, free of charge, to any person obtaining a copy of this software and
+   associated documentation files (the "Software"), to deal in the Software
+   without restriction, including without limitation the rights to use, copy,
+   modify, merge, publish, distribute, sublicense, and/or sell copies of the
+   Software, and to permit persons to whom the Software is furnished to do so,
+   subject to the following conditions: The above copyright notice and this
+   permission notice shall be included in all copies or substantial portions of
+   the Software. Full texts, with their warranty disclaimers:
+   /licenses/lucide.txt. */
+.prose .callout.note, .cm-content .cm-line.cm-md-callout-note { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4'/%3E%3Cpath d='M12 8h.01'/%3E%3C/svg%3E"); }
+.prose .callout.tip, .cm-content .cm-line.cm-md-callout-tip { background: var(--c-green-bg); --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5'/%3E%3Cpath d='M9 18h6'/%3E%3Cpath d='M10 22h4'/%3E%3C/svg%3E"); }
+.prose .callout.tip::before, .cm-content .cm-line.cm-md-callout-tip::before { background: var(--c-green); }
+.prose .callout.important, .cm-content .cm-line.cm-md-callout-important { background: var(--c-purple-bg); --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z'/%3E%3Cpath d='M12 15h.01'/%3E%3Cpath d='M12 7v4'/%3E%3C/svg%3E"); }
+.prose .callout.important::before, .cm-content .cm-line.cm-md-callout-important::before { background: var(--c-purple); }
+.prose .callout.warning, .cm-content .cm-line.cm-md-callout-warning { background: var(--c-orange-bg); --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E"); }
+.prose .callout.warning::before, .cm-content .cm-line.cm-md-callout-warning::before { background: var(--c-orange); }
+.prose .callout.caution, .cm-content .cm-line.cm-md-callout-caution { background: var(--c-red-bg); --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 16h.01'/%3E%3Cpath d='M12 8v4'/%3E%3Cpath d='M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z'/%3E%3C/svg%3E"); }
+.prose .callout.caution::before, .cm-content .cm-line.cm-md-callout-caution::before { background: var(--c-red); }
+@media (forced-colors: active) {
+  .prose .callout { border-color: CanvasText; }
+  .prose .callout::before, .cm-content .cm-line.cm-md-callout-first::before { background: CanvasText; }
+}
+
+/* Toggles: <details>, its summary with a turning triangle. */
+.prose details > summary { position: relative; padding-left: 22px; cursor: pointer; font-weight: 500; list-style: none; }
+.prose details > summary::-webkit-details-marker { display: none; }
+.prose details > summary::before {
+  content: ""; position: absolute; left: 5px; top: 0.75em; translate: 0 -50%;
+  border-left: 6px solid var(--text-muted); border-block: 4px solid transparent;
+  transition: rotate 0.1s;
+}
+.prose details[open] > summary::before { rotate: 90deg; }
+.prose details > :not(summary) { margin: var(--space-1) 0 0 22px; }
+
+/* A code block's frame: the language and Copy in a bar over the code. */
+.prose .code { position: relative; }
+.prose .code-bar {
+  position: absolute; top: 6px; left: 17px; right: 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  pointer-events: none;
+}
+.prose .code-lang { font-size: var(--step--2); color: var(--text-faint); }
+.prose .code-copy {
+  margin-left: auto; pointer-events: auto;
+  padding: 2px 8px; border: 0; border-radius: var(--radius-sm); background: transparent;
+  color: var(--text-muted); font: inherit; font-size: var(--step--2); cursor: pointer;
+  opacity: 0; transition: opacity 0.1s;
+}
+.prose .code-copy:hover { background: var(--bg-hover); color: var(--text); }
+.prose .code:is(:hover, :focus-within) .code-copy { opacity: 1; }
+@media (hover: none) { .prose .code-copy { opacity: 1; } }
+.prose .code > pre { padding-top: 34px; }
+.prose pre {
+  padding: var(--space-4);
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-x: auto;
+  font-variant-ligatures: contextual;
+}
+.prose pre code { font-variant-ligatures: contextual; }
+.prose :not(pre) > code {
+  padding: 0.1em 0.3em;
+  background: var(--code-inline-bg);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+}
+/* A table scrolls within the column when it is wider than it (markdown.ts
+   frames each one), never the page. */
+.prose .table-scroll { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.prose table { border-collapse: collapse; width: 100%; font-size: var(--step-0); }
+.prose th, .prose td { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); text-align: left; vertical-align: top; }
+.prose th { background: var(--bg-code); font-weight: 600; }
+.prose hr { border: none; border-top: 1px solid var(--border); }
+.prose img { max-width: 100%; height: auto; border-radius: var(--radius); }
+/* A page's pictures sit on their own lines, and a tall screenshot does not
+   take over the page. */
+.prose p > img:only-child, .prose p > img:only-child + img { display: block; }
+.prose img { max-height: 40rem; object-fit: contain; }
+
+/* An image with nothing behind it here -- imported with a path to a file
+   that did not come along. Its caption stands in for it. */
+.img-missing {
+  display: inline-block;
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  font-size: var(--step--1);
+  font-style: italic;
+}
+
+/* An image on another site, in text nobody has read yet (a chat answer): it
+   is not loaded, and its caption stands in for it, as a link to open it. */
+.img-remote {
+  display: inline-block;
+  padding: var(--space-1) var(--space-2);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  font-size: var(--step--1);
+}
+span.img-remote { color: var(--text-muted); font-style: italic; }
+
+/* A diagram (a ```mermaid block, lib/diagram.ts), drawn as the picture it
+   describes. One wider than the column is shrunk to fit it, whole; its
+   expand button, or a click while reading, opens it full size over the
+   page (.diagram-view). Its place is held while it is drawn; one that
+   cannot be shows its text, with what was wrong under it. */
+.diagram { position: relative; }
+.diagram-canvas {
+  overflow-x: auto;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.diagram-canvas svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+.diagram-canvas.diagram-opens { cursor: zoom-in; }
+.diagram:is([data-diagram='pending'], [data-diagram='drawn']) > .diagram-source { display: none; }
+.diagram[data-diagram='pending']::before {
+  content: 'Drawing the diagram…';
+  display: grid;
+  place-items: center;
+  min-height: 8rem;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--text-faint);
+  font-size: var(--step--1);
+}
+.diagram-error { margin: var(--space-2) 0 0; color: var(--danger); font-size: var(--step--1); }
+
+/* A dashboard (lib/dashboard.ts): its drawing in a sandboxed frame as wide
+   as the column and as tall as what it draws, and a line under it saying
+   what keeps its numbers current. Its datasets fold away below it. */
+.prose figure.dashboard { margin: var(--space-4) 0; }
+.dashboard-frame {
+  min-height: 7.5rem;
+  border-radius: var(--radius);
+  color: var(--text-faint);
+  font-size: var(--step--1);
+}
+.dashboard-frame:not(:has(iframe)) { display: grid; place-items: center; border: 1px dashed var(--border); }
+.dashboard-frame[data-hidden] { display: grid; place-items: center; border: 1px dashed var(--border); }
+.dashboard-frame[data-hidden]::after { content: 'Hidden while you type'; }
+.dashboard-frame iframe { display: block; width: 100%; border: 0; background: transparent; color-scheme: inherit; }
+.dashboard-caption:empty { display: none; }
+.dashboard-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin-top: var(--space-2);
+  color: var(--text-faint);
+  font-size: var(--step--1);
+}
+.dashboard-caption a { color: inherit; }
+.dashboard-caption .dashboard-failed { flex-basis: 100%; margin: 0; color: var(--danger); }
+.dashboard-caption .dashboard-held { flex-basis: 100%; margin: 0; }
+.dashboard-caption .dashboard-unnamed { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
+.dashboard-caption .dashboard-unnamed .btn { margin-left: var(--space-2); }
+.prose details.dataset { margin: var(--space-2) 0; }
+.prose details.dataset > summary { cursor: pointer; color: var(--text-muted); font-size: var(--step--1); }
+.prose details.dataset > pre { margin-top: var(--space-2); max-height: 24rem; }
+
+/* A sheet (lib/sheet.ts, adr/0044): a dataset of rows drawn as a grid, its
+   name and size above it, sortable by any column and filtered by any text.
+   Datasets of rows side by side share a row of tabs. */
+.prose .sheets { margin: var(--space-4) 0; }
+.prose figure.sheet { margin: 0; }
+.prose details.dataset > figure.sheet { margin-top: var(--space-2); }
+.sheet-tabs {
+  display: flex;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+}
+.sheet-tab {
+  margin-bottom: -1px;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--step--1);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sheet-tab:hover { color: var(--text); }
+.sheet-tab[aria-selected="true"] { border-bottom-color: var(--text); color: var(--text); }
+.sheet-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-2);
+  color: var(--text-faint);
+  font-size: var(--step--1);
+}
+.sheet-bar .sheet-name { color: var(--text-muted); }
+.sheet-tools { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
+.sheet-filter {
+  width: 12rem;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.sheet-json-toggle[aria-pressed="true"] { background: var(--bg-hover); }
+.prose .sheet-scroll {
+  max-height: 32rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  -webkit-overflow-scrolling: touch;
+}
+.prose .sheet-scroll table { width: max-content; min-width: 100%; border: 0; font-size: var(--step--1); }
+.prose .sheet-scroll th, .prose .sheet-scroll td {
+  max-width: 24rem;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.prose .sheet-scroll th:last-child, .prose .sheet-scroll td:last-child { border-right: 0; }
+.prose .sheet-scroll tbody tr:last-child td { border-bottom: 0; }
+.prose .sheet-scroll th { position: sticky; top: 0; z-index: 1; padding: 0; }
+.prose .sheet-scroll .num { text-align: right; font-variant-numeric: tabular-nums; }
+.sheet-sort {
+  display: block;
+  width: 100%;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sheet-sort:hover { background: var(--bg-hover); }
+th[aria-sort="ascending"] .sheet-sort::after { content: " ↑"; color: var(--text-muted); }
+th[aria-sort="descending"] .sheet-sort::after { content: " ↓"; color: var(--text-muted); }
+.prose .sheet-scroll td.sheet-empty { color: var(--text-faint); text-align: center; }
+.sheet-more { margin-top: var(--space-2); }
+/* .btn and the scroll box set display, which would otherwise show what the
+   grid hides. */
+.sheet-more[hidden], .prose .sheet-scroll[hidden], .sheet-filter[hidden] { display: none; }
+/* Under tabs, the tab already names the sheet. */
+.sheets:has(> .sheet-tabs) .sheet-name { display: none; }
+.prose figure.sheet > pre.sheet-json { max-height: 32rem; margin: 0; }
+.diagram-expand {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+.diagram-expand svg { width: 1rem; height: 1rem; }
+.diagram-expand:hover { color: var(--text); background: var(--bg-hover); }
+.diagram:hover > .diagram-expand, .diagram-expand:focus-visible { opacity: 1; }
+@media (hover: none) { .diagram-expand { opacity: 1; } }
+
+/* A diagram full size, over the page: as much of the window as there is,
+   dragged to move around, with its zoom in the bar above it. */
+dialog.diagram-view {
+  width: calc(100vw - 2 * var(--space-5));
+  height: calc(100dvh - 2 * var(--space-5));
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+}
+dialog.diagram-view[open] { display: flex; flex-direction: column; }
+.diagram-view-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+.diagram-view-bar svg { width: 1.25rem; height: 1.25rem; }
+.diagram-view-level { min-width: 4.5rem; justify-content: center; font-variant-numeric: tabular-nums; }
+.diagram-view-area { flex: 1; display: flex; overflow: auto; background: var(--bg); cursor: grab; }
+.diagram-view-area.dragging { cursor: grabbing; user-select: none; }
+.diagram-view-stage { margin: auto; padding: var(--space-5); }
+.diagram-view-stage svg { display: block; max-width: none; }
+.cm-md-diagram-block { cursor: text; }
+/* Under its text in the editor, the diagram is the picture alone. */
+.cm-md-diagram-editing .diagram-source { display: none; }
+.cm-md-diagram-editing { padding-top: var(--space-2); }
+
+/* A line of images in the editor, drawn as reading draws it. Its caption
+   shows on hover or focus, over the picture, so drawing it moves nothing. */
+.cm-md-image-block p { margin: 0; }
+.cm-md-image-block { cursor: text; }
+.cm-md-figure { position: relative; display: inline-block; max-width: 100%; vertical-align: top; }
+.cm-md-figure img { display: block; }
+.cm-md-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+}
+.cm-md-dashboard small { color: var(--text-faint); font-size: var(--step--1); }
+.cm-md-alt {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  max-width: calc(100% - var(--space-4));
+  overflow: hidden;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
+  color: var(--text-muted);
+  font: 500 var(--step--1) / 1.4 var(--font-sans);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0;
+  cursor: pointer;
+}
+.cm-md-figure:hover .cm-md-alt, .cm-md-alt:focus-visible, .cm-md-image-editing .cm-md-alt { opacity: 1; }
+.cm-md-alt-empty { color: var(--accent); }
+.cm-md-uploading {
+  display: inline-block;
+  margin: 0 0.25em;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--bg-code);
+  color: var(--text-muted);
+  font-size: var(--step--1);
+}
+
+/* A link to a document that does not exist. Shown differently rather than
+   hidden: the author meant to write it, and that intent is worth seeing. */
+.prose a.link-missing {
+  color: var(--text-muted);
+  text-decoration-style: dashed;
+  cursor: help;
+}
+
+/* Code tokens, shared by fenced blocks and the editor. */
+.tok-keyword, .tok-controlKeyword, .tok-definitionKeyword, .tok-moduleKeyword, .tok-operatorKeyword { color: var(--code-keyword); }
+.tok-string, .tok-special.tok-string, .tok-regexp { color: var(--code-string); }
+.tok-comment, .tok-lineComment, .tok-blockComment, .tok-docComment { color: var(--code-comment); font-style: italic; }
+.tok-number, .tok-bool, .tok-atom, .tok-null { color: var(--code-number); }
+.tok-typeName, .tok-className, .tok-tagName, .tok-heading { color: var(--code-type); }
+.tok-heading { font-weight: 600; }
+/* Link syntax inside code is text, not a link: coloured like the other
+   tokens, never the accent and underline that say "click me". */
+.tok-link { color: var(--code-type); }
+.tok-url { color: var(--code-string); }
+.tok-emphasis { font-style: italic; }
+.tok-strong { font-weight: 600; }
+
+/* A heading's link to itself: visible on hover or focus, so it is there for
+   whoever wants to share a section and invisible to whoever is reading. */
+.prose .h-anchor {
+  margin-left: 0.35em;
+  opacity: 0;
+  color: var(--text-faint);
+  text-decoration: none;
+  font-weight: 400;
+}
+.prose .h-anchor::after { content: '#'; }
+.prose :is(h1, h2, h3, h4, h5, h6):hover .h-anchor,
+.prose .h-anchor:focus-visible { opacity: 1; }
+
+/* --- avatars, the AI dot, an AI's own words --------------------------- */
+
+/* A person is a round avatar with their initials; an AI tool or an agent
+   account a square one, with the strand dot as a badge on its corner,
+   ringed in the surface's colour (--ava-ring). Decorative: the name beside
+   it is the text. Never a teal tile or a teal letter, which would read as
+   CoDNA's own mark. */
+.ava {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--c-gray-bg);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+.ava > svg.lucide { width: 14px; height: 14px; }
+.ava.ai { position: relative; border-radius: var(--radius-sm); }
+.ava.ai::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--strand);
+  box-shadow: 0 0 0 2px var(--ava-ring, var(--bg));
+}
+/* A note about what AI tools see, on the strand's tint with the dot:
+   viewing as an agent, and "As AI reads it". */
+.ai-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: var(--strand-bg);
+  color: var(--text);
+  font-size: var(--step-0);
+}
+.ai-banner > p { flex: 1; min-width: 14rem; margin: 0; overflow-wrap: anywhere; }
+.ai-banner > .btn { margin-left: auto; }
+@media (max-width: 599px) { .ai-banner > .btn { margin-left: 0; } }
+/* Where there is no avatar, the dot leads the words. */
+.ai-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--strand); }
+/* What an AI wrote in its own words (a suggestion's reason): the mono's
+   italic, Dank's cursive where it is installed. Georgian has no italic. */
+.ai-note {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-style: italic;
+  font-weight: 450;
+  font-synthesis: none;
+  font-variant-ligatures: none;
+  font-size: var(--step-0);
+  line-height: 1.5;
+  color: var(--text-muted);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.ai-note:lang(ka), :lang(ka) .ai-note { font-style: normal; }
+@media (forced-colors: active) {
+  .ava.ai::after, .ai-dot { background: CanvasText; }
+}
+
+/* The still helix (lib/Helix.svelte): each path's classes name a colour
+   token and a step from the surface toward it, mixed opaque, so where
+   strokes cross they never darken. */
+.dna-still { display: block; overflow: visible; --dna-bg: var(--bg); }
+.dna-still path { stroke: color-mix(in srgb, var(--c) var(--a), var(--dna-bg)); }
+.dna-people { --c: var(--dna-people); }
+.dna-ai { --c: var(--dna-ai); }
+.dna-rung { --c: var(--dna-rung); }
+.dna-dust { --c: var(--dna-dust); }
+.dna-l0 { --a: 0%; } .dna-l1 { --a: 8.33%; } .dna-l2 { --a: 16.67%; } .dna-l3 { --a: 25%; }
+.dna-l4 { --a: 33.33%; } .dna-l5 { --a: 41.67%; } .dna-l6 { --a: 50%; } .dna-l7 { --a: 58.33%; }
+.dna-l8 { --a: 66.67%; } .dna-l9 { --a: 75%; } .dna-l10 { --a: 83.33%; } .dna-l11 { --a: 91.67%; }
+.dna-l12 { --a: 100%; }
+@media (forced-colors: active) { .dna-still path { stroke: CanvasText; } }
+
+/* --- lists: a wide page, and one row on every screen that lists -------- */
+
+/* A screen that is a list opens wider than the reading measure. The layout
+   sizes a page's root by --content-max, so the class on that root only
+   says how wide. Documents, forms and the chat keep the measure. */
+.wide-page { --content-max: 70rem; }
+/* What a wide page says in sentences still reads at the measure. */
+.wide-page .page-note { max-width: var(--measure); margin: 0; color: var(--text-faint); font-size: var(--step--1); }
+
+/* One row: a 32px tile for its kind, the title, one muted line, then at the
+   right a faint time or count and the row's own controls. At least 52px.
+   Hover is a fill, never a card; rows are 2px apart with no line between
+   them. A row that leads somewhere is one target: its link is stretched
+   over the whole row, and its own controls sit above the link. */
+.list-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; container: list-rows / inline-size; }
+.list-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 52px;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  transition: background var(--dur-1);
+}
+.list-row-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+:is(a, button).list-row-main { cursor: pointer; }
+:is(a, button).list-row-main::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
+.list-row:has(> :is(a, button).list-row-main):hover { background: var(--bg-hover); }
+/* The row the keys are on (lib/listKeys.ts): the ring is the row's, inset
+   so a list's edge never cuts it, with the fill of where you are. So it is
+   whether the row's line is a link or, for a group or a connection, only
+   what the keys stop on. */
+.list-row-main:focus-visible { outline: none; }
+.list-row:has(> .list-row-main:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; background: var(--bg-active); }
+/* Moved to by a key, a row stops clear of the bar at the top. */
+.list-rows > li, [data-list-row] { scroll-margin-block: calc(var(--topbar-h) + var(--space-2)) var(--space-2); }
+.list-row-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  color: var(--text-muted);
+  font-size: var(--step--2);
+  font-weight: 600;
+  line-height: 1;
+}
+.list-row-icon > svg.lucide { width: 16px; height: 16px; }
+/* An agent, or an agent account, is the AI's square: the tile with the
+   strand dot on its corner, as an AI's avatar has it (see .ava.ai). */
+.list-row-icon.ai::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--strand);
+  box-shadow: 0 0 0 2px var(--ava-ring, var(--bg));
+}
+.list-row-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+/* The title's line: the title, which gives way, and what marks it. */
+.list-row-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.list-row-head > :not(.list-row-title) { flex: none; }
+.list-row-title { min-width: 0; margin: 0; font-size: var(--step-0); font-weight: 500; line-height: var(--leading-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-row-sub { color: var(--text-muted); font-size: var(--step--1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Where the line is what the row is for (what a connection reaches), it
+   is shown whole. */
+.list-row-sub.whole { white-space: normal; overflow-wrap: anywhere; }
+.list-row-when { flex: none; color: var(--text-faint); font-size: var(--step--1); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The row's own controls, above the stretched link. */
+.list-row-acts { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: var(--space-1); max-width: 100%; }
+.list-row-acts.wide { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
+/* What a row holds besides its line, under its text. */
+.list-row-more { position: relative; z-index: 1; flex: 1 0 100%; min-width: 0; padding: 0 0 6px 44px; }
+/* A row switched off, or deleted: its words step back, by colour and not
+   by fading, so the line under the name is still as easy to read. */
+.list-row.dim .list-row-title { color: var(--text-muted); font-weight: 400; }
+.list-row.dim .list-row-icon { color: var(--text-faint); }
+/* A label over a group of rows, at the rows' own left edge. */
+.list-label { margin: 0; padding: 14px 10px 4px; }
+/* Rows that carry a body under them are told apart by a line. */
+.list-rows.divided { gap: 0; }
+.list-rows.divided > .list-row { border-radius: 0; padding-block: 10px; }
+.list-rows.divided > .list-row + .list-row { border-top: 1px solid var(--border); }
+/* A narrow list (a phone, or the page beside the chat): the time goes,
+   and controls too wide for the line go under the text. */
+@container list-rows (max-width: 34rem) {
+  .list-row-when { display: none; }
+  .list-row-acts.wide { flex: 1 0 100%; justify-content: flex-start; padding-left: 44px; }
+  .list-row-more { padding-left: 0; }
+}
+@media (forced-colors: active) {
+  .list-row-icon { border: 1px solid CanvasText; }
+  .list-row-icon.ai::after { background: CanvasText; }
+}
+
+/* --- review rows: the inbox, and the changes waiting on a page --------- */
+
+/* Rows split by a line, not cards: a toggle, the avatar, one sentence, the
+   actions (on hover and focus; always on touch) and the time. Opening a
+   row shows the rest under its sentence. */
+.rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.rows > li { border-bottom: 1px solid var(--border); }
+.irow { position: relative; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 0; }
+.irow .tg {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.irow .tg:hover { background: var(--bg-hover); }
+.irow .tg > svg.lucide { width: 16px; height: 16px; transition: transform 0.12s cubic-bezier(0.2, 0, 0, 1); }
+.irow .tg[aria-expanded="true"] > svg.lucide { transform: rotate(90deg); }
+.irow .s { flex: 1; min-width: 0; margin: 0; line-height: 20px; overflow-wrap: anywhere; }
+.irow .s .who { font-weight: 500; }
+.irow .s .links { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--step--1); }
+.irow time { flex: none; color: var(--text-faint); font-size: var(--step--1); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.irow .acts { flex: none; display: flex; gap: 4px; opacity: 0; transition: opacity 0.12s; }
+.irow:is(:hover, :focus-within) .acts { opacity: 1; }
+@media (hover: none) { .irow .acts { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .irow .acts, .irow .tg > svg.lucide { transition: none; } }
+/* Unread: a 6px ink dot in the gutter; the words say it to a screen reader. */
+.irow .unread-dot { position: absolute; left: -14px; top: 50%; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); translate: 0 -50%; }
+/* What opens under a row, from the sentence's left edge. */
+.ibody { display: flex; flex-direction: column; gap: 10px; padding: 0 0 16px 64px; }
+.ibody.flush { padding-left: 34px; }
+.ibody p { margin: 0; }
+.ibody .decide { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ibody .after { color: var(--text-faint); font-size: var(--step--1); }
+/* The call that made it, in faint mono. */
+.ibody .toolcall { display: block; color: var(--text-faint); font-size: var(--step--1); overflow-wrap: anywhere; background: none; padding: 0; }
+@media (max-width: 599px) {
+  /* A second line: the time under the sentence, the actions at its right. */
+  .irow { flex-wrap: wrap; row-gap: 2px; }
+  .irow .s { flex-basis: calc(100% - 64px); }
+  .irow time { order: 2; margin-left: 64px; }
+  .irow.notif time, .irow.flush time { margin-left: 34px; }
+  .irow .acts { order: 3; margin-left: auto; opacity: 1; }
+  .irow .unread-dot { left: -10px; }
+  .ibody, .ibody.flush { padding-left: 0; }
+}
+/* On a list screen (the inbox) review rows keep what they are, a toggle, a
+   sentence and its decisions, and take the list row's rhythm: 52px, a 32px
+   avatar, a fill on hover with the row's corners, and no line between. */
+.rows.list-rows { border-top: 0; }
+.rows.list-rows > li { border-bottom: 0; }
+.list-rows .irow { gap: 12px; min-height: 52px; padding: 6px 10px; border-radius: var(--radius); transition: background var(--dur-1); }
+.list-rows .irow:hover { background: var(--bg-hover); }
+/* The row the keys are on: its control has the ring, the row the fill. */
+.list-rows .irow:has(:focus-visible) { background: var(--bg-active); }
+.list-rows .irow .ava { width: 32px; height: 32px; font-size: var(--step--2); }
+.list-rows .irow .ava > svg.lucide { width: 16px; height: 16px; }
+/* Unread: the dot sits in the row's own padding, on the avatar's line
+   however many lines the sentence takes, and moves nothing. */
+.list-rows .irow .unread-dot { position: static; flex: none; margin: 0 -10px 0 -8px; translate: none; }
+.list-rows .ibody { padding: 4px 10px 16px 86px; }
+/* The AI dot's ring is the surface under it, hover's fill included. */
+.list-row:has(> :is(a, button).list-row-main):hover, .list-rows .irow:hover { --ava-ring: color-mix(in srgb, var(--text) 5%, var(--bg)); }
+@media (max-width: 599px) {
+  .list-rows .irow .s { flex-basis: calc(100% - 76px); }
+  .list-rows .irow time { margin-left: 76px; }
+  .list-rows .irow.notif .s, .list-rows .irow.week .s { flex-basis: calc(100% - 44px); }
+  .list-rows .irow.notif time, .list-rows .irow.week time { margin-left: 44px; }
+  .list-rows .ibody { padding-left: 10px; }
+}

@@ -1,0 +1,142 @@
+-- A person's chat (docs/adr/0050): conversations, their messages, what each
+-- message cost, and people's own budgets.
+
+-- name: OpenChatConversation :one
+SELECT * FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL;
+
+-- name: CreateChatConversation :one
+INSERT INTO chat_conversations (id, owner_id) VALUES ($1, $2)
+ON CONFLICT (owner_id) WHERE closed_at IS NULL DO UPDATE SET updated_at = chat_conversations.updated_at
+RETURNING *;
+
+-- name: GetChatConversation :one
+SELECT * FROM chat_conversations WHERE id = $1 AND owner_id = $2;
+
+-- name: LockChatConversation :one
+SELECT * FROM chat_conversations WHERE id = $1 FOR UPDATE;
+
+-- name: SetChatConversationWaiting :exec
+UPDATE chat_conversations SET waiting = sqlc.narg(waiting), updated_at = now() WHERE id = sqlc.arg(id);
+
+-- name: SetChatConversationTitle :exec
+UPDATE chat_conversations SET title = sqlc.arg(title) WHERE id = sqlc.arg(id) AND title = '';
+
+-- name: CloseChatConversation :execrows
+UPDATE chat_conversations SET closed_at = now(), waiting = NULL
+WHERE owner_id = $1 AND closed_at IS NULL;
+
+-- name: ClosedChatConversations :many
+SELECT id, title, created_at, closed_at FROM chat_conversations
+WHERE owner_id = $1 AND closed_at IS NOT NULL
+ORDER BY closed_at DESC
+LIMIT 50;
+
+-- A closed conversation goes 90 days after it closed (docs/adr/0050).
+-- name: DeleteChatConversationsClosedBefore :execrows
+DELETE FROM chat_conversations WHERE closed_at IS NOT NULL AND closed_at < sqlc.arg(before);
+
+-- A person who leaves takes their conversations with them.
+-- name: DeleteChatConversationsOf :execrows
+DELETE FROM chat_conversations WHERE owner_id = $1;
+
+-- name: ChatMessages :many
+SELECT * FROM chat_messages WHERE conversation_id = $1 ORDER BY seq;
+
+-- name: AddChatMessage :one
+INSERT INTO chat_messages (id, conversation_id, seq, role, content, model, context)
+VALUES (sqlc.arg(id), sqlc.arg(conversation_id),
+        (SELECT coalesce(max(seq), 0) + 1 FROM chat_messages WHERE conversation_id = sqlc.arg(conversation_id)),
+        sqlc.arg(role), sqlc.arg(content), sqlc.arg(model), sqlc.narg(context))
+RETURNING *;
+
+-- name: CreateChatUse :one
+INSERT INTO chat_uses (id, person_id, model) VALUES ($1, $2, $3)
+RETURNING *;
+
+-- What one call to the model added to a message's use.
+-- name: AddToChatUse :exec
+UPDATE chat_uses SET
+    calls = calls + 1,
+    tokens_in = tokens_in + sqlc.arg(tokens_in),
+    tokens_out = tokens_out + sqlc.arg(tokens_out),
+    cost_micros = cost_micros + sqlc.arg(cost_micros)
+WHERE id = sqlc.arg(id);
+
+-- name: AddChatUseTool :exec
+UPDATE chat_uses SET tools = array_append(tools, sqlc.arg(tool)::text) WHERE id = sqlc.arg(id);
+
+-- name: FinishChatUse :exec
+UPDATE chat_uses SET status = sqlc.arg(status), error = sqlc.narg(error), finished_at = now()
+WHERE id = sqlc.arg(id);
+
+-- What a person's chat cost since a time.
+-- name: ChatSpentBy :one
+SELECT coalesce(sum(cost_micros), 0)::bigint FROM chat_uses
+WHERE person_id = sqlc.arg(person_id) AND created_at >= sqlc.arg(since);
+
+-- What everyone's chat cost since a time, by person, for management.
+-- name: ChatSpentByPersonSince :many
+SELECT person_id, count(*)::int AS messages, coalesce(sum(cost_micros), 0)::bigint AS cost_micros
+FROM chat_uses WHERE created_at >= sqlc.arg(since)
+GROUP BY person_id;
+
+-- name: ChatBudget :one
+SELECT * FROM chat_budgets WHERE person_id = $1;
+
+-- name: SetChatBudget :exec
+INSERT INTO chat_budgets (person_id, budget_cents) VALUES ($1, $2)
+ON CONFLICT (person_id) DO UPDATE SET budget_cents = EXCLUDED.budget_cents, updated_at = now();
+
+-- name: DeleteChatBudget :execrows
+DELETE FROM chat_budgets WHERE person_id = $1;
+
+-- name: ChatBudgets :many
+SELECT b.person_id, b.budget_cents, b.updated_at, u.email, u.name
+FROM chat_budgets b JOIN users u ON u.id = b.person_id
+ORDER BY u.email;
+
+-- A person's groups that have a chat model or budget, by name.
+-- name: ChatGroupsOf :many
+SELECT g.id, g.slug, g.name, c.model, c.budget_cents
+FROM group_members m
+JOIN groups g ON g.id = m.group_id
+JOIN chat_groups c ON c.group_id = g.id
+WHERE m.user_id = sqlc.arg(person_id)
+ORDER BY g.name, g.slug;
+
+-- Every group, with its chat model and budget where it has them, and how
+-- many people are in it.
+-- name: ChatGroups :many
+SELECT g.id, g.slug, g.name, c.model, c.budget_cents,
+    (SELECT count(*) FROM group_members m JOIN users u ON u.id = m.user_id
+     WHERE m.group_id = g.id AND u.kind = 'person')::int AS members
+FROM groups g
+LEFT JOIN chat_groups c ON c.group_id = g.id
+ORDER BY g.name, g.slug;
+
+-- What each group's members' chats cost since a time: a person in two
+-- groups is counted in both.
+-- name: ChatSpentByGroupSince :many
+SELECT m.group_id, count(u.id)::int AS messages, coalesce(sum(u.cost_micros), 0)::bigint AS cost_micros
+FROM chat_uses u
+JOIN group_members m ON m.user_id = u.person_id
+WHERE u.created_at >= sqlc.arg(since)
+GROUP BY m.group_id;
+
+-- What everyone's chat cost since a time, by person and model.
+-- name: ChatSpentByPersonModelSince :many
+SELECT c.person_id, usr.email, usr.name, c.model, count(*)::int AS messages,
+    coalesce(sum(c.tokens_in), 0)::bigint AS tokens_in, coalesce(sum(c.tokens_out), 0)::bigint AS tokens_out,
+    coalesce(sum(c.cost_micros), 0)::bigint AS cost_micros
+FROM chat_uses c
+JOIN users usr ON usr.id = c.person_id
+WHERE c.created_at >= sqlc.arg(since)
+GROUP BY c.person_id, usr.email, usr.name, c.model
+ORDER BY usr.email, c.model;
+
+-- name: SetChatGroup :exec
+INSERT INTO chat_groups (group_id, model, budget_cents) VALUES (sqlc.arg(group_id), sqlc.narg(model), sqlc.narg(budget_cents))
+ON CONFLICT (group_id) DO UPDATE SET model = EXCLUDED.model, budget_cents = EXCLUDED.budget_cents, updated_at = now();
+
+-- name: DeleteChatGroup :execrows
+DELETE FROM chat_groups WHERE group_id = $1;

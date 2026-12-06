@@ -1,0 +1,166 @@
+# A self-hosted CoDNA, whole: the server, its Postgres and Typesense, a
+# Keycloak for people and their AI tools to sign in through, and Caddy in
+# front, which is the only thing reachable from outside.
+#
+# Do not start this by hand: `./selfhost up` at the root of the repository
+# writes the secrets and the files this needs (into .selfhost/) and starts it.
+# See deploy/selfhost/README.md.
+#
+# One address serves everything. Caddy sends /id to Keycloak and the rest to
+# CoDNA, so there is one port on a laptop and one certificate on a server.
+
+name: codna-selfhost
+
+services:
+  postgres:
+    image: docker.io/library/postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: codna
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./selfhost up}
+      POSTGRES_DB: codna
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # A second database, for Keycloak, made when the volume is first filled.
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U codna -d codna"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  typesense:
+    image: docker.io/typesense/typesense:29.0
+    restart: unless-stopped
+    command:
+      - "--data-dir=/data"
+      - "--api-key=${TYPESENSE_API_KEY:?run ./selfhost up}"
+    volumes:
+      - typesense-data:/data
+    healthcheck:
+      # The image has bash and grep but no wget or curl.
+      test:
+        - "CMD"
+        - "bash"
+        - "-c"
+        - 'exec 3<>/dev/tcp/127.0.0.1/8108 && printf "GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 && grep -q ''"ok":true'' <&3'
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+  # The identity provider. CoDNA issues no sign-in tokens of its own
+  # (docs/adr/0012): the web UI and every AI tool sign people in here, in the
+  # realm keycloak-setup.py makes. It is served under /id of the instance's
+  # own address.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.0
+    restart: unless-stopped
+    command: ["start"]
+    mem_limit: 1250m
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: codna
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      KC_HOSTNAME: ${PUBLIC_URL:?run ./selfhost up}/id
+      KC_HTTP_RELATIVE_PATH: /id
+      # TLS ends at Caddy, which says so in X-Forwarded-*.
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?run ./selfhost up}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # No curl in this image either. Health is on the management port.
+      test:
+        - "CMD"
+        - "bash"
+        - "-c"
+        - 'exec 3<>/dev/tcp/127.0.0.1/9000 && printf "GET /id/health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 && grep -q "HTTP/1.1 200" <&3'
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+
+  # Runs once on every `up`: brings the realm to what keycloak-setup.py says.
+  idp-setup:
+    image: docker.io/library/python:3.13-alpine
+    restart: "no"
+    command: ["python3", "/keycloak-setup.py", "realm"]
+    environment:
+      KC_URL: http://keycloak:8080/id
+      KC_ADMIN_USER: admin
+      KC_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      PUBLIC_URL: ${PUBLIC_URL}
+      ORG_NAME: ${ORG_NAME:-CoDNA}
+    volumes:
+      - ./keycloak-setup.py:/keycloak-setup.py:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
+  # Runs once on every `up`: the schema, from the copy inside the binary.
+  migrate:
+    image: codna-selfhost:local
+    build: &codna-build
+      context: ../..
+      dockerfile: Containerfile
+      args:
+        VERSION: ${BUILD_VERSION:-selfhost}
+        COMMIT: ${BUILD_VERSION:-}
+    restart: "no"
+    command: ["migrate", "up"]
+    # The server's own settings, which every codna command reads.
+    environment: &codna-env
+      DATABASE_URL: postgres://codna:${POSTGRES_PASSWORD}@postgres:5432/codna?sslmode=disable
+      TYPESENSE_URL: http://typesense:8108
+      TYPESENSE_API_KEY: ${TYPESENSE_API_KEY}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # The only service with a port outside. Its ports, its Caddyfile and, on a
+  # server, its certificates are in .selfhost/compose.override.yaml, which
+  # `./selfhost up` writes for the address the instance has.
+  caddy:
+    image: docker.io/library/caddy:2-alpine
+    restart: unless-stopped
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+
+  # CoDNA shares Caddy's network: it listens on 127.0.0.1 there, where only
+  # Caddy reaches it, and it reaches the identity provider at the instance's
+  # own public address, as a browser does, which is the address tokens name.
+  codna:
+    image: codna-selfhost:local
+    build: *codna-build
+    restart: unless-stopped
+    network_mode: "service:caddy"
+    environment: *codna-env
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - storage:/var/lib/codna/storage
+    depends_on:
+      caddy:
+        condition: service_started
+      typesense:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      idp-setup:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-data:
+  typesense-data:
+  storage:
+  caddy-data:
+  caddy-config:

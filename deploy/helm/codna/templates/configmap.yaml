@@ -1,0 +1,37 @@
+{{- /* The settings the chart names, then config.extra, which wins where both name one. */ -}}
+{{- $settings := dict
+  "CODNA_ENV" .Values.config.env
+  "CODNA_LOG_LEVEL" .Values.config.logLevel
+  "CODNA_ADDR" ":8080"
+  "CODNA_PUBLIC_URL" .Values.config.publicURL
+  "CODNA_ORG_NAME" .Values.config.orgName
+  "TYPESENSE_URL" .Values.config.typesenseURL
+  "CODNA_SEARCH_COLLECTION" .Values.config.searchCollection
+  "CODNA_STORAGE_DRIVER" .Values.config.storageDriver
+  "CODNA_STORAGE_PATH" .Values.config.storagePath
+  "CODNA_OIDC_ISSUER" .Values.config.oidc.issuer
+  "CODNA_OIDC_AUDIENCE" .Values.config.oidc.audience
+  "CODNA_OIDC_AUTO_PROVISION" .Values.config.oidc.autoProvision
+  "CODNA_OIDC_WEB_CLIENT_ID" (.Values.config.oidc.webClientID | default "")
+  "CODNA_MCP_CLIENT_ID" (.Values.config.oidc.mcpClientID | default "")
+  "CODNA_MCP_CLIENT_SECRET_REQUIRED" (.Values.config.oidc.mcpClientSecretRequired | default false)
+  "CODNA_MCP_CALLBACK_PORT" (.Values.config.oidc.mcpCallbackPort | default "")
+  "CODNA_PURGE_AFTER" .Values.config.purgeAfter
+  "CODNA_EVENT_RETENTION" .Values.config.eventRetention
+  "CODNA_AUTOMATION_TIMEOUT" .Values.config.automation.timeout
+  "CODNA_AUTOMATION_MEMORY_LIMIT" .Values.config.automation.memoryLimit
+  "CODNA_AUTOMATION_MAX_ACTIONS" .Values.config.automation.maxActions
+  "CODNA_AUTOMATION_MAX_READS" .Values.config.automation.maxReads
+-}}
+{{- range $name, $value := .Values.config.extra }}
+{{- $_ := set $settings $name $value }}
+{{- end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "codna.fullname" . }}
+  labels: {{- include "codna.labels" . | nindent 4 }}
+data:
+  {{- range $name, $value := $settings }}
+  {{ $name }}: {{ $value | quote }}
+  {{- end }}

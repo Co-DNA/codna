@@ -1,0 +1,29 @@
+# Adjust ingressClassName, host, and TLS for your cluster. This assumes
+# cert-manager; delete the annotation and the tls block if you terminate TLS
+# elsewhere.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: codna
+  namespace: codna
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    # MCP responses stream; do not let the proxy buffer them.
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: ["codna.example.com"]
+      secretName: codna-tls
+  rules:
+    - host: codna.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: codna
+                port:
+                  name: http

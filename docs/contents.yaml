@@ -1,0 +1,48 @@
+# The order these docs are read in, for anything that shows them as a site.
+#
+# A page is a path under docs/ without .md; its title is its first heading.
+# "dir/*" is every page in that directory not already listed, by file name.
+# Pages here link to each other with ordinary relative links (./search.md),
+# which work on GitHub and in an export as well as on a rendered site.
+sections:
+  - title: Getting started
+    pages:
+      - connect
+      - skills
+      - skills/*
+      - agents
+      - agents-that-report-back
+      - sign-in-apps
+  - title: How it works
+    pages:
+      - features
+      - architecture
+      - permissions
+      - security
+      - linking
+      - chat
+      - comments
+      - checks
+      - gaps
+      - keeper
+      - questions
+      - files
+      - dashboards
+      - search
+      - ingestion
+      - transcription
+      - speech
+      - meetings
+      - automations
+      - mcp
+      - export
+      - data-model
+  - title: Reference
+    pages:
+      - reference/settings
+      - reference/cli
+      - reference/tools
+  - title: Decisions
+    pages:
+      - adr/README
+      - adr/*

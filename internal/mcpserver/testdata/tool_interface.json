@@ -1,0 +1,918 @@
+{
+  "ask_agent": {
+    "input": [
+      "agent",
+      "exchange",
+      "question"
+    ],
+    "output": [
+      "agent",
+      "answer",
+      "exchange",
+      "model",
+      "pages",
+      "slug",
+      "stopped"
+    ]
+  },
+  "automation_runs": {
+    "input": [
+      "automation",
+      "limit"
+    ],
+    "output": [
+      "runs"
+    ]
+  },
+  "backlinks": {
+    "input": [
+      "document"
+    ],
+    "output": [
+      "backlinks"
+    ]
+  },
+  "brief": {
+    "input": [
+      "about"
+    ],
+    "output": [
+      "about",
+      "changed",
+      "for",
+      "holds",
+      "linked_from",
+      "pages",
+      "reports",
+      "sources",
+      "waiting"
+    ]
+  },
+  "check_document": {
+    "input": [
+      "document",
+      "reason",
+      "state",
+      "time_zone",
+      "until"
+    ],
+    "output": [
+      "address",
+      "line",
+      "state"
+    ]
+  },
+  "close_gap": {
+    "input": [
+      "answer",
+      "dismiss",
+      "gap"
+    ],
+    "output": [
+      "answer",
+      "closed_by",
+      "folder",
+      "id",
+      "last_at",
+      "people",
+      "reason",
+      "reports",
+      "status",
+      "tools",
+      "topic"
+    ]
+  },
+  "comment": {
+    "input": [
+      "document",
+      "quote",
+      "reopen",
+      "resolve",
+      "text",
+      "thread"
+    ],
+    "output": [
+      "status",
+      "thread_id",
+      "url"
+    ]
+  },
+  "create_automation": {
+    "input": [
+      "description",
+      "enabled",
+      "from",
+      "model",
+      "name",
+      "schedule",
+      "scope_document",
+      "scope_path",
+      "scope_space",
+      "scope_tags",
+      "script",
+      "timezone",
+      "triggers"
+    ],
+    "output": [
+      "description",
+      "disabled_at",
+      "disabled_reason",
+      "enabled",
+      "from",
+      "id",
+      "kind",
+      "model",
+      "name",
+      "next_run_at",
+      "owner",
+      "schedule",
+      "scope",
+      "timezone",
+      "triggers",
+      "url"
+    ]
+  },
+  "create_document": {
+    "input": [
+      "content",
+      "frontmatter",
+      "path",
+      "slug",
+      "space",
+      "tags",
+      "title"
+    ],
+    "output": [
+      "address",
+      "can_edit",
+      "check",
+      "content",
+      "created_at",
+      "id",
+      "owner",
+      "space",
+      "tags",
+      "title",
+      "updated_at",
+      "version"
+    ]
+  },
+  "decide_edit_suggestion": {
+    "input": [
+      "decision",
+      "reason",
+      "suggestion_id"
+    ],
+    "output": [
+      "status",
+      "version"
+    ]
+  },
+  "decide_link_suggestion": {
+    "input": [
+      "accept",
+      "suggestion_id"
+    ],
+    "output": [
+      "status"
+    ]
+  },
+  "decide_proposal": {
+    "input": [
+      "decision",
+      "proposal_id"
+    ],
+    "output": [
+      "decision",
+      "page",
+      "suggestion_id",
+      "version"
+    ]
+  },
+  "delete_automation": {
+    "input": [
+      "automation"
+    ],
+    "output": [
+      "deleted"
+    ]
+  },
+  "delete_document": {
+    "input": [
+      "document"
+    ],
+    "output": [
+      "message",
+      "ok"
+    ]
+  },
+  "document_history": {
+    "input": [
+      "document",
+      "limit"
+    ],
+    "output": [
+      "revisions"
+    ]
+  },
+  "drop_link": {
+    "input": [
+      "link_id"
+    ],
+    "output": [
+      "message",
+      "ok"
+    ]
+  },
+  "edit_document": {
+    "input": [
+      "change_summary",
+      "document",
+      "dry_run",
+      "edits",
+      "expected_version",
+      "tags",
+      "title"
+    ]
+  },
+  "get_automation": {
+    "input": [
+      "automation"
+    ],
+    "output": [
+      "description",
+      "disabled_at",
+      "disabled_reason",
+      "enabled",
+      "from",
+      "id",
+      "kind",
+      "model",
+      "name",
+      "next_run_at",
+      "owner",
+      "schedule",
+      "scope",
+      "script",
+      "state",
+      "timezone",
+      "triggers",
+      "url",
+      "waiting"
+    ]
+  },
+  "get_document": {
+    "input": [
+      "comments",
+      "document",
+      "feedback",
+      "outline",
+      "section",
+      "state"
+    ]
+  },
+  "get_file": {
+    "input": [
+      "document",
+      "file"
+    ]
+  },
+  "get_question": {
+    "input": [
+      "question_id"
+    ],
+    "output": [
+      "answers",
+      "asked_by",
+      "draft",
+      "due",
+      "may_answer",
+      "question_id",
+      "reply",
+      "status",
+      "text",
+      "to",
+      "url"
+    ]
+  },
+  "ingest_text": {
+    "input": [
+      "content",
+      "format",
+      "source",
+      "title"
+    ],
+    "output": [
+      "address",
+      "id",
+      "title",
+      "warning"
+    ]
+  },
+  "keep_link": {
+    "input": [
+      "link_id"
+    ],
+    "output": [
+      "message",
+      "ok"
+    ]
+  },
+  "list_access": {
+    "input": [
+      "document"
+    ],
+    "output": [
+      "document",
+      "grants",
+      "holds_data_from",
+      "owner"
+    ]
+  },
+  "list_automations": {
+    "input": [
+      "limit"
+    ],
+    "output": [
+      "automations",
+      "available_triggers"
+    ]
+  },
+  "list_comments": {
+    "input": [
+      "document",
+      "limit",
+      "resolved"
+    ],
+    "output": [
+      "threads"
+    ]
+  },
+  "list_connections": {
+    "input": [],
+    "output": [
+      "capabilities",
+      "connections",
+      "may_make",
+      "page"
+    ]
+  },
+  "list_documents": {
+    "input": [
+      "check",
+      "limit",
+      "offset",
+      "path",
+      "space",
+      "tags"
+    ],
+    "output": [
+      "documents",
+      "more",
+      "next_offset"
+    ]
+  },
+  "list_folder_shares": {
+    "input": [],
+    "output": [
+      "folder_shares"
+    ]
+  },
+  "list_gaps": {
+    "input": [
+      "folder",
+      "status"
+    ],
+    "output": [
+      "gaps"
+    ]
+  },
+  "list_groups": {
+    "input": [],
+    "output": [
+      "groups",
+      "my_groups"
+    ]
+  },
+  "list_ingestions": {
+    "input": [
+      "limit"
+    ],
+    "output": [
+      "ingestions"
+    ]
+  },
+  "list_models": {
+    "input": [],
+    "output": [
+      "budget_left_usd",
+      "models",
+      "month",
+      "on"
+    ]
+  },
+  "list_questions": {
+    "input": [
+      "limit",
+      "status",
+      "which"
+    ],
+    "output": [
+      "questions"
+    ]
+  },
+  "list_suggestions": {
+    "input": [
+      "document",
+      "limit"
+    ],
+    "output": [
+      "suggestions"
+    ]
+  },
+  "move_document": {
+    "input": [
+      "document",
+      "to"
+    ],
+    "output": [
+      "address",
+      "can_edit",
+      "check",
+      "content",
+      "created_at",
+      "id",
+      "owner",
+      "space",
+      "tags",
+      "title",
+      "updated_at",
+      "version"
+    ]
+  },
+  "name_speaker": {
+    "input": [
+      "document",
+      "name",
+      "remember",
+      "speaker"
+    ],
+    "output": [
+      "address",
+      "remembered",
+      "speakers",
+      "version"
+    ]
+  },
+  "page_feedback": {
+    "input": [
+      "document",
+      "note",
+      "verdict"
+    ],
+    "output": [
+      "address",
+      "verdict"
+    ]
+  },
+  "pending_decisions": {
+    "input": [],
+    "output": [
+      "comments",
+      "decisions",
+      "edit_suggestions",
+      "link_suggestions",
+      "proposals",
+      "questions"
+    ]
+  },
+  "preview_share": {
+    "input": [
+      "document",
+      "documents",
+      "folder",
+      "limit",
+      "recipient"
+    ],
+    "output": [
+      "already_has_access",
+      "document",
+      "documents",
+      "documents_already_open",
+      "documents_more",
+      "documents_total",
+      "folder",
+      "recipient",
+      "skipped",
+      "suggestions",
+      "suggestions_total",
+      "through",
+      "truncated",
+      "unseen"
+    ]
+  },
+  "propose_link": {
+    "input": [
+      "from",
+      "rationale",
+      "to"
+    ],
+    "output": [
+      "suggestion_id"
+    ]
+  },
+  "publish_dashboard": {
+    "input": [
+      "change_summary",
+      "data",
+      "description",
+      "document",
+      "expected_version",
+      "html",
+      "remember",
+      "sources",
+      "title"
+    ],
+    "output": [
+      "created",
+      "document",
+      "drawing",
+      "url"
+    ]
+  },
+  "put_question": {
+    "input": [
+      "answers",
+      "data",
+      "draft",
+      "due",
+      "not",
+      "text",
+      "to"
+    ],
+    "output": [
+      "question_id",
+      "shown",
+      "url"
+    ]
+  },
+  "read_connection": {
+    "input": [
+      "body",
+      "connection",
+      "fields",
+      "jql",
+      "max",
+      "method",
+      "params",
+      "path",
+      "query",
+      "sql"
+    ],
+    "output": [
+      "bytes",
+      "connection",
+      "cut",
+      "data",
+      "kind",
+      "rows",
+      "text",
+      "total",
+      "truncated"
+    ]
+  },
+  "recent_access": {
+    "input": [
+      "days"
+    ],
+    "output": [
+      "granted"
+    ]
+  },
+  "related_documents": {
+    "input": [
+      "document",
+      "limit"
+    ],
+    "output": [
+      "candidates"
+    ]
+  },
+  "report_gap": {
+    "input": [
+      "folder",
+      "topic"
+    ],
+    "output": [
+      "answer",
+      "closed_by",
+      "folder",
+      "id",
+      "last_at",
+      "people",
+      "reason",
+      "reports",
+      "status",
+      "tools",
+      "topic"
+    ]
+  },
+  "revert_document": {
+    "input": [
+      "change_summary",
+      "document",
+      "version"
+    ]
+  },
+  "run_automation": {
+    "input": [
+      "all_in_scope",
+      "answer",
+      "at",
+      "automation",
+      "document",
+      "documents",
+      "dry_run",
+      "event",
+      "later",
+      "limit",
+      "offset",
+      "preview",
+      "question",
+      "request",
+      "then"
+    ],
+    "output": [
+      "dry_run",
+      "event",
+      "more",
+      "next_offset",
+      "preview",
+      "runs"
+    ]
+  },
+  "search": {
+    "input": [
+      "check",
+      "limit",
+      "page",
+      "path",
+      "query",
+      "space",
+      "tags"
+    ],
+    "output": [
+      "found",
+      "hits",
+      "more",
+      "next_page"
+    ]
+  },
+  "send_to_connection": {
+    "input": [
+      "connection",
+      "payload"
+    ],
+    "output": [
+      "answer",
+      "connection",
+      "delivered",
+      "kind",
+      "link",
+      "method",
+      "path",
+      "reason",
+      "status"
+    ]
+  },
+  "set_automation_enabled": {
+    "input": [
+      "automation",
+      "enabled"
+    ],
+    "output": [
+      "description",
+      "disabled_at",
+      "disabled_reason",
+      "enabled",
+      "from",
+      "id",
+      "kind",
+      "model",
+      "name",
+      "next_run_at",
+      "owner",
+      "schedule",
+      "scope",
+      "timezone",
+      "triggers",
+      "url"
+    ]
+  },
+  "share_connection": {
+    "input": [
+      "connection",
+      "permission",
+      "with"
+    ],
+    "output": [
+      "connection",
+      "shared_with"
+    ]
+  },
+  "share_document": {
+    "input": [
+      "declined",
+      "documents",
+      "permission",
+      "recipient"
+    ],
+    "output": [
+      "granted",
+      "skipped"
+    ]
+  },
+  "share_folder": {
+    "input": [
+      "folder",
+      "permission",
+      "recipient"
+    ],
+    "output": [
+      "folder_shares",
+      "granted",
+      "skipped"
+    ]
+  },
+  "shared_with": {
+    "input": [
+      "folder",
+      "person"
+    ],
+    "output": [
+      "documents",
+      "folders",
+      "person",
+      "truncated"
+    ]
+  },
+  "suggest_edit": {
+    "input": [
+      "document",
+      "edits",
+      "reason",
+      "tags",
+      "title"
+    ],
+    "output": [
+      "suggestion_id",
+      "url"
+    ]
+  },
+  "unshare_connection": {
+    "input": [
+      "connection",
+      "with"
+    ],
+    "output": [
+      "connection",
+      "shared_with"
+    ]
+  },
+  "unshare_folder": {
+    "input": [
+      "folder",
+      "recipient",
+      "revoke_existing"
+    ],
+    "output": [
+      "message",
+      "ok"
+    ]
+  },
+  "update_automation": {
+    "input": [
+      "automation",
+      "cancel_waiting",
+      "clear_state",
+      "description",
+      "enabled",
+      "forget",
+      "from",
+      "model",
+      "name",
+      "schedule",
+      "scope_document",
+      "scope_path",
+      "scope_space",
+      "scope_tags",
+      "script",
+      "timezone",
+      "triggers"
+    ],
+    "output": [
+      "description",
+      "disabled_at",
+      "disabled_reason",
+      "enabled",
+      "from",
+      "id",
+      "kind",
+      "model",
+      "name",
+      "next_run_at",
+      "owner",
+      "schedule",
+      "scope",
+      "script",
+      "state",
+      "timezone",
+      "triggers",
+      "url",
+      "waiting"
+    ]
+  },
+  "update_document": {
+    "input": [
+      "append",
+      "change_summary",
+      "content",
+      "document",
+      "expected_version",
+      "find",
+      "frontmatter",
+      "replace_with",
+      "section",
+      "section_content",
+      "tags",
+      "title"
+    ],
+    "output": [
+      "address",
+      "can_edit",
+      "check",
+      "content",
+      "created_at",
+      "id",
+      "owner",
+      "space",
+      "tags",
+      "title",
+      "updated_at",
+      "version"
+    ]
+  },
+  "update_link": {
+    "input": [
+      "link_id"
+    ],
+    "output": [
+      "message",
+      "ok"
+    ]
+  },
+  "whoami": {
+    "input": [],
+    "output": [
+      "email",
+      "groups",
+      "kind",
+      "name",
+      "unattended"
+    ]
+  },
+  "withdraw_question": {
+    "input": [
+      "question_id"
+    ],
+    "output": [
+      "answers",
+      "asked_by",
+      "draft",
+      "due",
+      "may_answer",
+      "question_id",
+      "reply",
+      "status",
+      "text",
+      "to",
+      "url"
+    ]
+  },
+  "write_sheet": {
+    "input": [
+      "change_summary",
+      "description",
+      "document",
+      "expected_version",
+      "sheets",
+      "title"
+    ],
+    "output": [
+      "created",
+      "document",
+      "sheets",
+      "url"
+    ]
+  }
+}

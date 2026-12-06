@@ -1,0 +1,178 @@
+package api_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/Co-DNA/codna/internal/api"
+)
+
+// typed sends a literal body under a content type of the caller's choosing,
+// as a browser's form would, and answers with the status and error message.
+func (c *client) typed(method, path, contentType, body string) (int, string) {
+	c.t.Helper()
+	req, err := http.NewRequest(method, srv.URL+path, bytes.NewReader([]byte(body)))
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if c.auth != "" {
+		req.Header.Set("Authorization", "Bearer "+c.auth)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var decoded map[string]any
+	raw, _ := io.ReadAll(resp.Body)
+	_ = json.Unmarshal(raw, &decoded)
+	return resp.StatusCode, errMessage(decoded)
+}
+
+// A page is drawn at this origin, so a form in one posts here as whoever
+// clicks it, past everything that stops another site. A form's fields can
+// spell out JSON: a field named {"folder":…} with enctype text/plain arrives
+// as {"folder":…}= and was read as the object, which shared the reader's
+// folder with whoever wrote the page.
+func TestAFormCannotWriteThroughASession(t *testing.T) {
+	setup(t)
+	dana := personClient(t, "dana@acme.test", "Dana")
+	makeUser(t, "mallory@acme.test", "Mallory", testPassword)
+
+	status, created := dana.do("POST", "/api/documents", map[string]any{
+		"space": "wiki", "path": "finance", "title": "Budget", "content": "Private.",
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create: %d %v", status, created)
+	}
+	share := `{"folder":"wiki:finance","recipient":"mallory@acme.test","permission":"write"}`
+	shared := func() bool {
+		t.Helper()
+		_, body := dana.do("GET", "/api/folder-shares", nil)
+		raw, _ := json.Marshal(body)
+		return strings.Contains(string(raw), "mallory@acme.test")
+	}
+
+	for name, tc := range map[string]struct{ contentType, body string }{
+		"the form as a browser sends it": {"text/plain", share + "=\r\n"},
+		"with a charset":                 {"text/plain; charset=UTF-8", share + "=\r\n"},
+		"in capitals":                    {"TEXT/PLAIN", share + "=\r\n"},
+		"url-encoded":                    {"application/x-www-form-urlencoded", share + "="},
+		"multipart, to no upload route":  {"multipart/form-data; boundary=x", share},
+		"clean JSON, a form's type":      {"text/plain", share},
+	} {
+		t.Run(name, func(t *testing.T) {
+			status, msg := dana.typed("POST", "/api/folder-shares", tc.contentType, tc.body)
+			if status != http.StatusBadRequest || !strings.Contains(msg, "application/json") {
+				t.Errorf("status %d %q, want 400 asking for application/json", status, msg)
+			}
+			if shared() {
+				t.Fatal("the folder was shared")
+			}
+		})
+	}
+
+	// The shape is refused whoever sends it, and under any content type.
+	t.Run("JSON with something after it", func(t *testing.T) {
+		for _, body := range []string{share + "=\r\n", share + share, share + " x"} {
+			status, msg := dana.typed("POST", "/api/folder-shares", "application/json", body)
+			if status != http.StatusBadRequest || !strings.Contains(msg, "follows the JSON") {
+				t.Errorf("%q: status %d %q, want 400 saying something follows the JSON", body, status, msg)
+			}
+		}
+		if shared() {
+			t.Fatal("the folder was shared")
+		}
+	})
+
+	// A handler that reads no body would take a form's as it came.
+	t.Run("a write with no body to read", func(t *testing.T) {
+		for _, contentType := range []string{"application/x-www-form-urlencoded", "text/plain", "multipart/form-data; boundary=x"} {
+			if status, _ := dana.typed("POST", "/api/auth/logout", contentType, ""); status != http.StatusBadRequest {
+				t.Errorf("%s: status %d, want 400", contentType, status)
+			}
+		}
+		if status, _ := dana.do("GET", "/api/auth/me", nil); status != http.StatusOK {
+			t.Error("the form signed Dana out")
+		}
+	})
+
+	t.Run("signing in from a form", func(t *testing.T) {
+		stranger := newClient(t)
+		login := `{"email":"mallory@acme.test","password":"` + testPassword + `"}`
+		if status, _ := stranger.typed("POST", "/api/auth/login", "text/plain", login+"="); status != http.StatusBadRequest {
+			t.Errorf("status %d, want 400", status)
+		}
+		if status, _ := stranger.do("GET", "/api/auth/me", nil); status == http.StatusOK {
+			t.Error("a form signed someone in")
+		}
+	})
+
+	// What the web app sends still works: JSON as JSON, with space after it or
+	// none, and the share goes through.
+	t.Run("the web app's own request", func(t *testing.T) {
+		if status, msg := dana.typed("POST", "/api/folder-shares", "application/json", share+"\n"); status >= 300 {
+			t.Fatalf("status %d %q", status, msg)
+		}
+		if !shared() {
+			t.Error("the folder was not shared")
+		}
+	})
+}
+
+// The rule holds for every write there is, not only the ones named above, and
+// only the three upload routes take a multipart body.
+func TestEveryWriteRefusesAFormsBody(t *testing.T) {
+	setup(t)
+	dana := personClient(t, "dana@acme.test", "Dana")
+	console := managementClient(t)
+
+	const refusal = "send the request body as application/json"
+	uploads, writes := 0, 0
+	for pattern := range api.New(api.Config{}).RouteClasses() {
+		method, path, _ := strings.Cut(pattern, " ")
+		if method == "GET" {
+			continue
+		}
+		writes++
+		path = strings.NewReplacer("{id}", uuid.NewString(), "{version}", "1", "{path...}", "wiki/x.files/y.png",
+			"{ref}", "x", "{name}", "x", "{n}", "1", "{address...}", "wiki:x").Replace(path)
+
+		for _, contentType := range []string{"text/plain", "application/x-www-form-urlencoded"} {
+			if status, msg := dana.typed(method, path, contentType, "{}="); status != http.StatusBadRequest || !strings.Contains(msg, refusal) {
+				t.Errorf("%s as %s: %d %q, want the form refused", pattern, contentType, status, msg)
+			}
+		}
+
+		_, msg := dana.typed(method, path, "multipart/form-data; boundary=x", "--x--\r\n")
+		switch pattern {
+		case "POST /api/documents/{id}/files", "POST /api/ingest/upload", "POST /api/imports":
+			uploads++
+			if strings.Contains(msg, refusal) {
+				t.Errorf("%s refused the multipart body an upload is sent as: %q", pattern, msg)
+			}
+		default:
+			if !strings.Contains(msg, refusal) {
+				t.Errorf("%s took a multipart body: %q", pattern, msg)
+			}
+		}
+
+		// Tooling with a token has no session for a page to borrow: what it
+		// sent before, it may send still.
+		if _, msg := console.typed(method, path, "application/x-www-form-urlencoded", "{}"); strings.Contains(msg, refusal) {
+			t.Errorf("%s with a token: refused as a form: %q", pattern, msg)
+		}
+	}
+	if uploads != 3 || writes < 80 {
+		t.Errorf("%d upload routes among %d writes; the table looks wrong", uploads, writes)
+	}
+}

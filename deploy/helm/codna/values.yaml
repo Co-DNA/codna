@@ -1,0 +1,130 @@
+# Default values for CoDNA.
+
+image:
+  repository: ghcr.io/co-dna/codna
+  tag: ""            # defaults to .Chart.AppVersion
+  pullPolicy: IfNotPresent
+
+# CoDNA is happy with several replicas -- the outbox worker and scheduler both
+# claim work with FOR UPDATE SKIP LOCKED. The constraint is storage: the
+# `local` driver needs ReadWriteOnce, which pins you to 1. See persistence.
+replicaCount: 1
+
+config:
+  env: production
+  logLevel: info
+  publicURL: https://codna.example.com
+  # Who this instance serves; shown in the UI and told to MCP clients.
+  orgName: ""
+  typesenseURL: http://typesense:8108
+  # Collection alias; set a distinct one per instance to share a Typesense.
+  searchCollection: ""
+  storageDriver: local
+  storagePath: /var/lib/codna/storage
+  # The identity provider MCP clients authenticate against. CoDNA validates
+  # its tokens and issues none of its own (docs/adr/0012). Without an issuer
+  # the /mcp endpoint rejects every request; the web UI still works.
+  oidc:
+    issuer: ""
+    audience: codna-mcp
+    # Create an account for any subject the issuer vouches for. Leave false
+    # unless the issuer is yours alone -- on a shared provider, every account
+    # it knows could otherwise sign in here.
+    autoProvision: false
+    # "Continue with SSO" in the web UI: a public client at the same provider,
+    # with redirect URI <publicURL>/auth/callback. Empty means password
+    # sign-in only.
+    webClientID: ""
+    # How people connect an agent, shown on the web UI's Connect page. Only
+    # for a provider that cannot register MCP clients by itself: the client
+    # set up for MCP, whether it needs a secret (CoDNA never holds one), and
+    # the loopback port its redirect URIs allow.
+    mcpClientID: ""
+    mcpClientSecretRequired: false
+    mcpCallbackPort: ""
+  # Revision history is kept forever and is not configurable. Only these two
+  # are time-bounded -- see docs/data-model.md.
+  purgeAfter: 720h
+  eventRetention: 168h
+  automation:
+    timeout: 500ms
+    memoryLimit: 16MiB
+    maxActions: 50
+    maxReads: 20
+  # Any other setting that is not a secret, by its name in
+  # docs/reference/settings.md, for example:
+  #   extra:
+  #     CODNA_MAIL_FROM: "CoDNA <codna@example.com>"
+  extra: {}
+
+# Secrets. In production set existingSecret and manage it with External
+# Secrets, Sealed Secrets, or SOPS -- do not put real values in a values file
+# that ends up in git.
+#
+# A Secret of your own must hold the keys DATABASE_URL, TYPESENSE_API_KEY and
+# CODNA_SESSION_SECRET, and must exist before the install: the migration runs
+# first and reads it. Every key in it reaches the server as a setting, so an
+# optional secret setting (CODNA_SECRETS_KEY, a mail or model key) is one more
+# key there.
+secrets:
+  existingSecret: ""
+  databaseURL: ""
+  typesenseAPIKey: ""
+  sessionSecret: ""     # openssl rand -hex 32
+  # More secret settings for the Secret the chart makes, by name, for example:
+  #   extra:
+  #     CODNA_SECRETS_KEY: "<openssl rand -hex 32>"   # needed to make connections
+  extra: {}
+
+# Migrations run as a pre-install/pre-upgrade hook so they complete before any
+# new pod starts, and only once per release regardless of replicaCount.
+migrations:
+  enabled: true
+
+persistence:
+  enabled: true
+  size: 20Gi
+  storageClass: ""
+  # ReadWriteMany plus replicaCount > 1 works; ReadWriteOnce does not.
+  accessMode: ReadWriteOnce
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations:
+    # MCP responses stream; buffering them breaks incremental delivery.
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+  host: codna.example.com
+  tls:
+    enabled: true
+    secretName: codna-tls
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

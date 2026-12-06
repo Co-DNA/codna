@@ -1,0 +1,69 @@
+# CoDNA as a systemd service on a VM or bare metal.
+#
+#   install -m 0755 codna /usr/local/bin/codna
+#   install -m 0640 -o root -g codna codna.env /etc/codna/codna.env
+#   install -m 0644 codna.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now codna
+#
+# See deploy/README.md for the full walkthrough including user creation.
+
+[Unit]
+Description=CoDNA knowledge base
+Documentation=https://github.com/Co-DNA/codna
+After=network-online.target
+Wants=network-online.target
+# If Postgres runs on this host, uncomment:
+# After=postgresql.service
+# Requires=postgresql.service
+
+[Service]
+# Type=exec, not notify: codna does not implement sd_notify, and systemd
+# would wait for a READY=1 that never arrives.
+Type=exec
+User=codna
+Group=codna
+
+EnvironmentFile=/etc/codna/codna.env
+
+# Apply pending migrations before starting. Safe to run every boot: goose
+# applies only what is missing, and does nothing when up to date.
+ExecStartPre=/usr/local/bin/codna migrate up
+ExecStart=/usr/local/bin/codna serve
+
+Restart=on-failure
+RestartSec=5s
+# codna drains in-flight requests within 20s.
+TimeoutStopSec=30
+
+# --- hardening -------------------------------------------------------------
+# CoDNA needs: outbound network, and write access to its storage directory.
+# Nothing else, so everything else is taken away.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryDenyWriteExecute=false
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+# The only writable path.
+StateDirectory=codna
+ReadWritePaths=/var/lib/codna
+
+[Install]
+WantedBy=multi-user.target

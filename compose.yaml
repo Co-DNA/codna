@@ -1,0 +1,124 @@
+# CoDNA — local development dependencies. Not a way to run CoDNA for people.
+#
+# Vendor-neutral Compose Specification. Works with either runtime:
+#
+#   podman compose up -d        (recommended: daemonless, rootless, Apache-2.0)
+#   docker compose up -d
+#
+# This file brings up Postgres and Typesense only; CoDNA itself runs on the
+# host via `go run ./cmd/codna`. To run the container build too, to look at it:
+#
+#   podman compose --profile app up -d
+#
+# Every password and key below is published in this repository, so every port
+# is published on this machine alone (127.0.0.1): a port a container runtime
+# publishes on all interfaces is reachable from the network whatever the
+# host's firewall says. Keep it that way, and reach a remote development
+# machine through an SSH tunnel.
+#
+# To run CoDNA for people: `./selfhost up`, or deploy/ — see deploy/README.md.
+
+name: codna
+
+services:
+  postgres:
+    image: docker.io/library/postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-codna}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-codna}
+      POSTGRES_DB: ${POSTGRES_DB:-codna}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-codna} -d ${POSTGRES_DB:-codna}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  typesense:
+    image: docker.io/typesense/typesense:29.0
+    restart: unless-stopped
+    command:
+      - "--data-dir=/data"
+      - "--api-key=${TYPESENSE_API_KEY:-codna_dev_typesense_key}"
+      - "--enable-cors"
+    ports:
+      - "127.0.0.1:${TYPESENSE_PORT:-8108}:8108"
+    volumes:
+      - typesense-data:/data
+    healthcheck:
+      # This image ships no wget, curl, or nc -- only bash and grep. Bash's
+      # /dev/tcp does the HTTP probe without adding a package to the image.
+      test:
+        - "CMD"
+        - "bash"
+        - "-c"
+        - 'exec 3<>/dev/tcp/127.0.0.1/8108 && printf "GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 && grep -q ''"ok":true'' <&3'
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+  # An OIDC provider for local development.
+  #
+  # CoDNA is an OAuth resource server and issues no tokens of its own (ADR
+  # 0012), so without an identity provider there is no way to authenticate an
+  # MCP client at all. Running a real one locally means development exercises
+  # the same verifier as production, rather than a bypass that could be left
+  # switched on.
+  dex:
+    profiles: ["dev", "app"]
+    image: ghcr.io/dexidp/dex:v2.44.0
+    restart: unless-stopped
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    ports:
+      - "127.0.0.1:${DEX_PORT:-5556}:5556"
+    volumes:
+      - ./deploy/dev/dex.yaml:/etc/dex/config.yaml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:5556/.well-known/openid-configuration"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+  # CoDNA itself, built from this checkout, to look at the container build on
+  # this machine. Behind a profile so the default `up` only starts
+  # dependencies. It runs as development does: plain http, cookies without
+  # the Secure flag, the development passwords above.
+  codna:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: Containerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${CODNA_PORT:-8080}:8080"
+    environment:
+      CODNA_ADDR: ":8080"
+      DATABASE_URL: postgres://${POSTGRES_USER:-codna}:${POSTGRES_PASSWORD:-codna}@postgres:5432/${POSTGRES_DB:-codna}?sslmode=disable
+      TYPESENSE_URL: http://typesense:8108
+      TYPESENSE_API_KEY: ${TYPESENSE_API_KEY:-codna_dev_typesense_key}
+      CODNA_SESSION_SECRET: ${CODNA_SESSION_SECRET:?set CODNA_SESSION_SECRET in .env}
+      CODNA_OIDC_ISSUER: ${CODNA_OIDC_ISSUER:-http://dex:5556}
+      CODNA_OIDC_AUDIENCE: ${CODNA_OIDC_AUDIENCE:-codna-mcp}
+      CODNA_OIDC_WEB_CLIENT_ID: ${CODNA_OIDC_WEB_CLIENT_ID:-}
+      CODNA_MCP_CLIENT_ID: ${CODNA_MCP_CLIENT_ID:-}
+      CODNA_MCP_CLIENT_SECRET_REQUIRED: ${CODNA_MCP_CLIENT_SECRET_REQUIRED:-false}
+      CODNA_MCP_CALLBACK_PORT: ${CODNA_MCP_CALLBACK_PORT:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      typesense:
+        condition: service_healthy
+    volumes:
+      - codna-storage:/var/lib/codna/storage
+
+volumes:
+  postgres-data:
+  typesense-data:
+  codna-storage:

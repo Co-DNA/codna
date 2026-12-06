@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>CoDNA</title>
+    <script>
+      // Before first paint: an explicit choice wins; otherwise the OS decides.
+      // And Dank Mono, if it was found here before (lib/mono.ts checks again),
+      // and the sidebar's and the chat's widths, if chosen (lib/sidebarWidth.ts,
+      // lib/chatWidth.ts).
+      try {
+        var t = localStorage.getItem('codna.theme');
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+        if (localStorage.getItem('codna.mono') === 'dank') document.documentElement.setAttribute('data-mono', 'dank');
+        var w = Number(localStorage.getItem('codna.sidebar'));
+        if (w >= 200 && w <= 480) document.documentElement.style.setProperty('--sidebar-chosen', w + 'px');
+        var c = Number(localStorage.getItem('codna.chat-width'));
+        if (c >= 320 && c <= 720) document.documentElement.style.setProperty('--chat-chosen', c + 'px');
+      } catch (e) {}
+    </script>
+    %sveltekit.head%
+  </head>
+  <body data-sveltekit-preload-data="hover">
+    <div style="display: contents">%sveltekit.body%</div>
+  </body>
+</html>

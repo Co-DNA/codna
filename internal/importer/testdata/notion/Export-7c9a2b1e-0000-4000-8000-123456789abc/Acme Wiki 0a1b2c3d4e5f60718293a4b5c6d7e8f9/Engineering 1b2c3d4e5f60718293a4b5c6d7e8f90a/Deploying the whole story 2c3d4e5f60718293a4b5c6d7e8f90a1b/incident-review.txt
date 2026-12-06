@@ -1,0 +1,3 @@
+Incident review
+
+The deploy on 3 September failed because the migration locked the table.

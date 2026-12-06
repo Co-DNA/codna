@@ -1,0 +1,45 @@
+version: "2"
+sql:
+  - engine: postgresql
+    # The migrations are the schema. Pointing sqlc at them rather than a
+    # separate schema.sql means the generated types cannot drift from what is
+    # actually applied to the database. db/ahead.sql is the one exception:
+    # a column on its way out, when there is one, which the code stops naming
+    # a release before a migration drops it.
+    schema:
+      - "db/migrations"
+      - "db/ahead.sql"
+    queries: "db/queries"
+    gen:
+      go:
+        package: "sqlcgen"
+        out: "internal/store/sqlcgen"
+        sql_package: "pgx/v5"
+        emit_pointers_for_null_types: true
+        # Return [] rather than nil for empty results, so JSON encoding of a
+        # no-results response is [] and not null.
+        emit_empty_slices: true
+        overrides:
+          - db_type: "uuid"
+            go_type: "github.com/google/uuid.UUID"
+          - db_type: "uuid"
+            nullable: true
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - db_type: "timestamptz"
+            go_type: "time.Time"
+          - db_type: "timestamptz"
+            nullable: true
+            go_type:
+              import: "time"
+              type: "Time"
+              pointer: true
+          - db_type: "jsonb"
+            go_type: "encoding/json.RawMessage"
+          - db_type: "pg_catalog.text"
+            nullable: true
+            go_type:
+              type: "string"
+              pointer: true

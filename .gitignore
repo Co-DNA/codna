@@ -1,0 +1,38 @@
+# Go
+/bin/
+# A binary built at the root by `go build ./cmd/codna`.
+/codna
+*.exe
+*.test
+*.out
+coverage.*
+
+# Web UI (built and embedded at release time)
+web/node_modules/
+web/build/*
+!web/build/.gitkeep
+web/test-results/
+web/playwright-report/
+web/shots/
+web/.svelte-kit/
+
+# Environment
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Local runtime state. Anchored to the repository root: an unanchored
+# `storage/` also matched internal/storage/, and the blob-storage package was
+# silently left out of every commit until a clean clone failed to build.
+/storage/
+/.data/
+
+.DS_Store
+*.log
+
+# Personal tool configuration
+/.codex/
+
+# A self-hosted instance made by ./selfhost up: its secrets and settings.
+/.selfhost/

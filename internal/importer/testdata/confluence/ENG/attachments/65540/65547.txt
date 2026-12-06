@@ -1,0 +1,4 @@
+Deploy checklist
+
+1. Tag the release.
+2. Watch the dashboard.
