@@ -275,6 +275,12 @@ it is here so an assessment starts from it.
 - **A taken address tells that something is there.** Creating or moving a page to an address
   another page already holds is refused, readable or not. It tells nothing of what the page says
   or whose it is.
+- **Response time can tell a page someone may not read from one that does not exist.** Both are
+  answered "not found", but finding a page and then refusing it takes a little longer than finding
+  nothing, by about a millisecond on the same machine. Asked by address, that tells no more than a
+  taken address does; asked by id, the caller must already hold the id, which is random. Equal
+  timing would mean every lookup doing the same work whether or not a page is there, so it is not
+  attempted. It tells nothing of what a page says or whose it is.
 - **A picture at a web address tells its host the page was opened**, from which IP address and
   when, as an email's remote images do. Imports keep their images as the page's own files, so this
   applies only to pictures written as web addresses.
