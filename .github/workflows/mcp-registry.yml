@@ -1,0 +1,134 @@
+# MCP Registry: lists a released version of CoDNA in the official registry of
+# MCP servers (registry.modelcontextprotocol.io), where MCP clients and other
+# directories look servers up.
+#
+# What is listed is server.json at the root of main, with its version replaced
+# by the release's. CoDNA has no shared address: each team hosts its own, so
+# the entry gives the address as https://{host}/mcp and the person fills in
+# theirs.
+#
+# It runs by itself when the Release workflow has finished well, and can be
+# started by hand for a version already released. Either way it lists only:
+#
+#   - a plain version (v0.2.0). A candidate (v0.2.0-rc1) is not listed.
+#   - a version whose tag is on main and that has a release page.
+#
+# The registry keeps a version as it was first listed: an entry cannot be
+# changed afterwards, only followed by a newer version.
+#
+# Who we are is proved by GitHub itself (OIDC): the registry gives the names
+# under io.github.Co-DNA/ to jobs of this organisation's repositories. No
+# secret is stored. On GitHub's runners only, as in release.yml.
+name: MCP Registry
+
+on:
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "A released version to list, without the v (0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  # The publisher is pinned, and its signature is checked before it runs. To
+  # move to a newer one, change this to that release's tag.
+  MCP_PUBLISHER_VERSION: v1.8.23
+
+jobs:
+  list:
+    name: List the release
+    # A Release run that failed published nothing, so there is nothing to list.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # who we are, to the registry
+    steps:
+      # Always main's server.json and main's copy of this file, whatever
+      # started the run.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      # By hand, the version is what was typed. After a release, it is the
+      # plain version tag on the commit the release was built from; a
+      # candidate has none, and the run ends there without listing anything.
+      - id: version
+        name: Which version
+        env:
+          TYPED: ${{ inputs.version }}
+          RELEASED_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          plain='^[0-9]+\.[0-9]+\.[0-9]+$'
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            version="${TYPED#v}"
+          else
+            version="$(git tag --points-at "$RELEASED_SHA" | sed -n 's/^v//p' | grep -E "$plain" | sort -V | tail -n 1 || true)"
+            if [ -z "$version" ]; then
+              echo "::notice::The release at ${RELEASED_SHA} is a candidate. Nothing is listed."
+              exit 0
+            fi
+          fi
+          if ! printf '%s' "$version" | grep -Eq "$plain"; then
+            echo "::error::'${version}' is not a plain version such as 0.2.0. Nothing is listed."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "refs/tags/v${version}" origin/main; then
+            echo "::error::v${version} is not a tag on main. Nothing is listed."
+            exit 1
+          fi
+          if ! gh release view "v${version}" --repo "$GITHUB_REPOSITORY" > /dev/null; then
+            echo "::error::v${version} has no release page. Nothing is listed."
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Install cosign
+        if: ${{ steps.version.outputs.version != '' }}
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      # The registry's own publisher, taken from its release and refused
+      # unless it was signed by that release's build.
+      - name: Download the publisher and check its signature
+        if: ${{ steps.version.outputs.version != '' }}
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$RUNNER_TEMP/$archive" "$base/$archive"
+          curl --fail --location --silent --show-error --output "$RUNNER_TEMP/$archive.sigstore.json" "$base/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$RUNNER_TEMP/$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$RUNNER_TEMP/$archive"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" mcp-publisher
+
+      # The file on main names the last version listed; the entry carries the
+      # version being listed now. Printed, so the run's log shows what was sent.
+      - name: Put the version in server.json
+        if: ${{ steps.version.outputs.version != '' }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          jq --arg v "$VERSION" '.version = $v' server.json > "$RUNNER_TEMP/server.json"
+          mv "$RUNNER_TEMP/server.json" server.json
+          cat server.json
+
+      - name: List it in the registry
+        if: ${{ steps.version.outputs.version != '' }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish

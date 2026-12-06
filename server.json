@@ -1,0 +1,25 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Co-DNA/codna",
+  "title": "CoDNA knowledge base",
+  "description": "Self-hosted team knowledge base; each AI tool acts with the permissions of its signed-in person.",
+  "version": "0.1.0",
+  "websiteUrl": "https://codna.me",
+  "repository": {
+    "url": "https://github.com/Co-DNA/codna",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://{host}/mcp",
+      "variables": {
+        "host": {
+          "description": "The address of your own CoDNA instance. There is no shared one: each team hosts its own.",
+          "placeholder": "codna.example.com",
+          "isRequired": true
+        }
+      }
+    }
+  ]
+}
