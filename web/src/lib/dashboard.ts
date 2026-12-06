@@ -147,7 +147,7 @@ export interface Mount {
 }
 
 /** What a drawing hands off to, outside the page (adr/0042). */
-export type HandOff = 'copy' | 'mail';
+export type HandOff = 'copy' | 'mail' | 'link';
 
 /** How tall each drawing last said it was, so a page drawn again does not
  *  jump while its frame loads. */
@@ -407,6 +407,10 @@ async function open(frame: HTMLIFrameElement, href: unknown, m: Mount) {
     return;
   }
   if (url.protocol === 'https:' || url.protocol === 'http:') {
+    // Only on the person's own click, or with their yes: a drawing that
+    // could open a site by itself could put one in front of them that looks
+    // like a sign-in, whenever the page was looked at.
+    if (!(await mayHandOff(frame, 'link', m))) return;
     window.open(url.href, '_blank', 'noopener,noreferrer');
     return;
   }

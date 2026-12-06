@@ -141,21 +141,24 @@ describe('mountDashboards', () => {
     stop();
   });
 
-  it('opens a web link it was clicked on in a tab it holds nothing of, and nothing else', () => {
+  it('opens a web link it was clicked on in a tab it holds nothing of, and nothing else', async () => {
     const root = page();
     const stop = mountDashboards(root, { theme: 'light', version: 1, refresher: null });
     const frame = root.querySelector<HTMLIFrameElement>('iframe')!;
     const opened = vi.spyOn(window, 'open').mockReturnValue(null);
     const say = (href: unknown, source: MessageEventSource | null = frame.contentWindow) =>
       window.dispatchEvent(new MessageEvent('message', { data: { codna: 'dashboard-open', href }, source }));
+    clicked(true);
     say('https://example.com/report?q=1');
     say('javascript:alert(1)');
     say('data:text/html,hi');
     say('https://example.com/from-elsewhere', window);
+    await new Promise((r) => setTimeout(r));
     expect(opened).toHaveBeenCalledTimes(1);
     expect(opened).toHaveBeenCalledWith('https://example.com/report?q=1', '_blank', 'noopener,noreferrer');
     opened.mockRestore();
     stop();
+    clicked(false);
   });
 
   it("carries a drawing's request to change what the page keeps, and answers it", async () => {
@@ -460,6 +463,30 @@ describe('what a dashboard hands off (adr/0042)', () => {
     expect(say).toHaveBeenCalledTimes(1);
     stop();
     restore();
+  });
+
+  it('opens a web page right after a click, and asks first when there was none', async () => {
+    const opened = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const confirm = vi.fn(async () => false);
+    const root = page();
+    const stop = mountDashboards(root, { theme: 'light', version: 1, refresher: null, confirm });
+    const frame = root.querySelector<HTMLIFrameElement>('iframe')!;
+    const open = (href: string) =>
+      window.dispatchEvent(new MessageEvent('message', { data: { codna: 'dashboard-open', href }, source: frame.contentWindow }));
+
+    clicked(true);
+    open('https://example.com/report');
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
+    expect(confirm).not.toHaveBeenCalled();
+
+    // No click the browser saw: the person is asked, and says no.
+    clicked(false);
+    open('https://sign-in.example.net/');
+    await new Promise((r) => setTimeout(r));
+    expect(confirm).toHaveBeenCalledWith('link');
+    expect(opened).toHaveBeenCalledTimes(1);
+    stop();
+    opened.mockRestore();
   });
 
   it('copies a drawing’s text after a click, says so, and never without one unless allowed', async () => {

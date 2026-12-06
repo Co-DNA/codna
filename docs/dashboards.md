@@ -195,12 +195,13 @@ A drawing cannot send anything. It can hand text to the person, who sends it the
   in web mail, is a web address. `codna.open(href)` opens one from script. No other kind of link is
   opened: it would start a program on the person's computer with text a drawing wrote.
 
-Copying and opening mail happen only while the browser says the person has just clicked or pressed
-a key, so a drawing does neither by itself. A click inside the drawing counts for the page around
-it in Chromium and WebKit (tried 2026-11-11). A click on the page's own controls does not count for
+Copying, opening mail and opening a web address happen only while the browser says the person has
+just clicked or pressed a key, so a drawing does none of them by itself: one that could open a site
+whenever it was looked at could put a false sign-in page in front of the reader. A click inside the
+drawing counts for the page around it in Chromium and WebKit (tried 2026-11-11). A click on the page's own controls does not count for
 a drawing: the browser cannot tell the two apart, so within five seconds of one the page asks
 instead. Where the page cannot tell that the person clicked in the drawing, it asks them once, for
-each drawing and each of the two, and remembers the answer while the tab is open. A no is final for
+each drawing and each of the three, and remembers the answer while the tab is open. A no is final for
 that tab.
 
 **A drawing is put back where it was.** It is unloaded while someone types in the page, and loaded

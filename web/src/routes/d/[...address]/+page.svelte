@@ -977,6 +977,12 @@
           body: 'It asked without a click your browser could tie to it. If you allow it, it can copy again while this tab is open. It never reads your clipboard.',
           confirmLabel: 'Allow',
         }
+        : what === 'link'
+        ? {
+          title: 'Let this dashboard open web pages?',
+          body: 'It asked to open a page in a new tab without a click your browser could tie to it. If you allow it, it can open pages again while this tab is open. Check the address of any page that asks you to sign in.',
+          confirmLabel: 'Allow',
+        }
         : {
           title: 'Let this dashboard open your mail app?',
           body: 'It asked without a click your browser could tie to it. If you allow it, it can open a message again while this tab is open. Nothing is sent until you send it.',
