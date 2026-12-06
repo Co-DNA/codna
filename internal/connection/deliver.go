@@ -378,7 +378,9 @@ var shortCode = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 func describe(err error, host string) *failure {
 	var refused *refusedAddress
 	if errors.As(err, &refused) {
-		return &failure{reason: fmt.Sprintf("CoDNA posts only to public addresses, and %s is at %s", host, refused.ip)}
+		// The address it found is not said: what a name inside the hosting
+		// network resolves to is not the script owner's to learn.
+		return &failure{reason: fmt.Sprintf("CoDNA posts only to public addresses, and %s is not at one", host)}
 	}
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {
@@ -406,7 +408,7 @@ func isTimeout(err error) bool {
 
 type refusedAddress struct{ ip string }
 
-func (r *refusedAddress) Error() string { return "refused " + r.ip + ": not a public address" }
+func (r *refusedAddress) Error() string { return "refused: not a public address" }
 
 // newClient is the HTTP client posts go through: no proxy from the
 // environment, no redirects, a whole request within Timeout, and -- unless

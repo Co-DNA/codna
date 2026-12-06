@@ -535,6 +535,19 @@ func TestADelivererPostsToNoPrivateAddress(t *testing.T) {
 	if len(rcv.bodies) != 0 {
 		t.Error("it posted to a private address")
 	}
+
+	// Named by a name, the address the name led to is not said: what names
+	// inside the hosting network resolve to is not the script owner's.
+	_, port, _ := strings.Cut(strings.TrimPrefix(server.URL, "http://"), ":")
+	ev, id = queued(t, "inside-by-name", connection.KindWebhook, "http://localhost:"+port+"/x", `{"n":1}`)
+	if err := d.Handle(ctx(), ev); err != nil {
+		t.Fatalf("refused, it was tried again: %v", err)
+	}
+	row, _ = st.GetDelivery(ctx(), id)
+	if row.LastError == nil || !strings.Contains(*row.LastError, "public addresses") ||
+		strings.Contains(*row.LastError, "127.0.0.1") || strings.Contains(*row.LastError, "::1") {
+		t.Errorf("refused by name: %s", deref(row.LastError))
+	}
 }
 
 // routine is a Claude routine's fire endpoint: it answers the codes it is
