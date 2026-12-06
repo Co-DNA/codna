@@ -2,8 +2,8 @@ apiVersion: v2
 name: codna
 description: Company knowledge, organized by AI agents. A knowledge base with an MCP server and a web UI.
 type: application
-version: 0.1.0
-appVersion: "0.1.0"
+version: 0.1.1
+appVersion: "0.1.1"
 home: https://github.com/Co-DNA/codna
 sources:
   - https://github.com/Co-DNA/codna

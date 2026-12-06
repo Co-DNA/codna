@@ -19,7 +19,7 @@ resources:
 # repository beside the tag.
 images:
   - name: ghcr.io/co-dna/codna
-    newTag: 0.1.0
+    newTag: 0.1.1
 
 labels:
   - pairs:

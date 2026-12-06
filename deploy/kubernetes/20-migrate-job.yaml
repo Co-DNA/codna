@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: migrate
-          image: ghcr.io/co-dna/codna:0.1.0
+          image: ghcr.io/co-dna/codna:0.1.1
           args: ["migrate", "up"]
           envFrom:
             - configMapRef:

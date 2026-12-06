@@ -3,7 +3,7 @@
   "name": "io.github.Co-DNA/codna",
   "title": "CoDNA knowledge base",
   "description": "Self-hosted team knowledge base; each AI tool acts with the permissions of its signed-in person.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "websiteUrl": "https://codna.me",
   "repository": {
     "url": "https://github.com/Co-DNA/codna",

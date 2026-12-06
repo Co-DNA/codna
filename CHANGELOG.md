@@ -10,6 +10,13 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.1.1 - 2026-12-06
+
+Security fixes from a review of 0.1.0, and two fixes to automations. Upgrading from 0.1.0 runs
+migration `00071`; nothing else is needed: [deploy/README.md](deploy/README.md#upgrading).
+
 ### Fixed
 
 - An automation's `actions.notify` about a page reaches only those who can read it, and their inbox
@@ -69,6 +76,10 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
   line, and runs CoDNA with no Linux capabilities and no way to gain one. `./selfhost backup` writes
   each backup into a new folder of its own, opened to its owner alone, and no longer changes the
   directory it is given.
+
+Where it is: binaries for Linux and macOS on the
+[release page](https://github.com/Co-DNA/codna/releases/tag/v0.1.1), the image as
+`ghcr.io/co-dna/codna:0.1.1`, or a clone and `./selfhost up`.
 
 ## 0.1.0 - 2026-12-06
 
