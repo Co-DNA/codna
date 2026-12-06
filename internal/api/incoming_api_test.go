@@ -93,6 +93,40 @@ func TestAnotherAppSendsToAnIncomingConnection(t *testing.T) {
 		t.Fatalf("someone else read them: %d", status)
 	}
 
+	// Where a request came from is read as the limits read it: what a caller
+	// writes about itself does not change it. A caller straight on the
+	// internet is its own address; behind a proxy, the address the proxy
+	// added, not one the caller put before it.
+	routes := api.New(cfg).IncomingRoutes()
+	direct := func(remote, company string, header ...string) {
+		t.Helper()
+		req := httptest.NewRequest("POST", path, strings.NewReader(`{"company":"`+company+`"}`))
+		req.RemoteAddr = remote
+		req.Header.Set("Content-Type", "application/json")
+		for i := 0; i+1 < len(header); i += 2 {
+			req.Header.Set(header[i], header[i+1])
+		}
+		rec := httptest.NewRecorder()
+		routes.ServeHTTP(rec, req)
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("POST from %s = %d %s", remote, rec.Code, rec.Body)
+		}
+	}
+	direct("198.51.100.7:4000", "Straight", "X-Real-Ip", "203.0.113.66")
+	direct("127.0.0.1:4000", "Proxied", "X-Forwarded-For", "203.0.113.66, 198.51.100.8")
+	status, body = dana.do("GET", "/api/connections/"+id+"/requests", nil)
+	requests, _ = body["requests"].([]any)
+	from := map[string]any{}
+	for _, r := range requests {
+		r := r.(map[string]any)
+		if b, ok := r["body"].(map[string]any); ok {
+			from[b["company"].(string)] = r["remote"]
+		}
+	}
+	if status != http.StatusOK || from["Straight"] != "198.51.100.7" || from["Proxied"] != "198.51.100.8" {
+		t.Fatalf("where they came from = %d %v", status, from)
+	}
+
 	status, body = dana.do("POST", "/api/connections/"+id+"/address", nil)
 	if status != http.StatusOK || body["connection"].(map[string]any)["address"] == address {
 		t.Fatalf("new address = %d %v", status, body)

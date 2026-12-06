@@ -40,7 +40,7 @@ func (s *Server) handleMediaLink(w http.ResponseWriter, r *http.Request) {
 	// Kept as it arrives, and its answer once given, whether or not the
 	// client stays to the end.
 	kept := context.WithoutCancel(r.Context())
-	use, err := s.connections.UsedMediaLink(kept, link.ID, r.Header.Get("Range"), remoteOf(r))
+	use, err := s.connections.UsedMediaLink(kept, link.ID, r.Header.Get("Range"), s.remoteOf(r))
 	if err != nil {
 		s.log.Error("a media link's use was not kept", "link", link.ID, "error", err)
 		http.Error(w, "this link cannot be answered now", http.StatusServiceUnavailable)

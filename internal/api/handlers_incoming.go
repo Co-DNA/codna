@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/Co-DNA/codna/internal/connection"
 )
@@ -28,7 +27,7 @@ func (s *Server) handleIncoming(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := connection.Request{
-		Method: r.Method, ContentType: r.Header.Get("Content-Type"), Remote: remoteOf(r),
+		Method: r.Method, ContentType: r.Header.Get("Content-Type"), Remote: s.remoteOf(r),
 		Query: r.URL.Query(), Header: r.Header,
 	}
 	if r.Method == http.MethodPost {
@@ -58,14 +57,12 @@ func (s *Server) handleIncoming(w http.ResponseWriter, r *http.Request) {
 }
 
 // remoteOf is where a request came from, as the proxies in front of CoDNA
-// say: shown to the connection's owner, never trusted for anything.
-func remoteOf(r *http.Request) string {
-	if ip := strings.TrimSpace(r.Header.Get("X-Real-Ip")); ip != "" {
-		return ip
-	}
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		first, _, _ := strings.Cut(fwd, ",")
-		return strings.TrimSpace(first)
+// say: shown to the connection's owner, never trusted for anything. It is
+// read as the address limits read it, so a caller cannot name itself
+// something else; the peer itself when no proxy speaks for anyone.
+func (s *Server) remoteOf(r *http.Request) string {
+	if a := s.limits.Proxies.Address(r); a != "" {
+		return a
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
