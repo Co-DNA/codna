@@ -285,7 +285,7 @@ export const api = {
   transcribeAgain: (id: string) =>
     request<{ recording: Recording }>(`/recordings/${encodeURIComponent(id)}/transcribe`, { method: 'POST' }),
   discardRecording: (id: string) => request<void>(`/recordings/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  /** Says who a speaker of a page's transcript is, by whoever added the recording: every
+  /** Says who a speaker of a page's transcript is, by someone who can read it: every
    *  paragraph of theirs carries the name, as the page's next version (adr/0067). */
   /** With `remember`, and a recording that came with a voiceprint of the speaker, their
    *  voice is kept with the name and named in this person's later recordings; without, what

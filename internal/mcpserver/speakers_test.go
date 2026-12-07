@@ -192,19 +192,19 @@ func TestNamingASpeakerWithNoVoiceprint(t *testing.T) {
 	}
 }
 
-// Whose recording it is says who is in it: not someone it is shared with,
-// not a run nobody watches, and not an agent.
-func TestOnlyThePersonsOwnToolNamesASpeaker(t *testing.T) {
+// Someone who can read a transcript says who is in it, through their own
+// tool in a conversation: not someone it is not shared with, not a run
+// nobody watches, and not an agent.
+func TestOnlyAReadersOwnToolNamesASpeaker(t *testing.T) {
 	h := setup(t)
 	h.connect(t, "sub-dana", "dana@acme.test")
 	erins := h.connect(t, "sub-erin", "erin@acme.test")
 	dana := actorFor(t, h, "dana@acme.test")
 	rec := h.record(t, dana, "Board call", map[string]string{"Speaker 1": aVoice(1, 1)})
-	share(t, h, dana, rec.Document.String(), "erin@acme.test", domain.PermissionRead)
 	args := map[string]any{"document": rec.Address, "speaker": "Speaker 1", "name": "Somebody"}
 
-	if out, isErr := call(t, erins, "name_speaker", args); !isErr || !strings.Contains(out, "only whoever added the recording") {
-		t.Errorf("a reader named a speaker: %q", out)
+	if out, isErr := call(t, erins, "name_speaker", args); !isErr {
+		t.Errorf("someone it is not shared with named a speaker: %q", out)
 	}
 	if out, isErr := call(t, h.connectUnattended(t, "sub-dana", "dana@acme.test"), "name_speaker", args); !isErr {
 		t.Errorf("an unattended run named a speaker: %q", out)
@@ -215,5 +215,23 @@ func TestOnlyThePersonsOwnToolNamesASpeaker(t *testing.T) {
 	}
 	if voices, _ := h.recordings.Voices(context.Background(), dana); len(voices) != 0 {
 		t.Fatalf("voices kept: %+v", voices)
+	}
+
+	// Shared with Erin, to read: her tool says who the speaker is, and the
+	// voice is hers to know in her own recordings.
+	share(t, h, dana, rec.Document.String(), "erin@acme.test", domain.PermissionRead)
+	said, named := nameSpeaker(t, erins, args)
+	if !named.Remembered || !reflect.DeepEqual(named.Speakers, []string{"Somebody", "Speaker 2"}) || named.Version != 3 {
+		t.Fatalf("a reader named: %+v", named)
+	}
+	if !strings.Contains(said, "in this person's own later recordings") {
+		t.Errorf("the tool was told: %q", said)
+	}
+	erin := actorFor(t, h, "erin@acme.test")
+	if voices, _ := h.recordings.Voices(context.Background(), erin); len(voices) != 1 || voices[0].Name != "Somebody" {
+		t.Fatalf("the reader's voices: %+v", voices)
+	}
+	if voices, _ := h.recordings.Voices(context.Background(), dana); len(voices) != 0 {
+		t.Fatalf("the owner's voices: %+v", voices)
 	}
 }

@@ -310,6 +310,13 @@
         const who = shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : (shown[0] ?? 'the people invited');
         return `Your Teams recording was filed and shared, to read, with ${who}, who ${names.length === 1 ? 'was' : 'were'} invited to the meeting. Take a share back from the page's Share menu.`;
       }
+      // Someone a recording of yours is shared with named speakers in its
+      // transcript (adr/0067). You are told because your page gained a
+      // version you did not make.
+      case 'recording.speakers_named': {
+        const who = n.payload?.by_name || n.payload?.by_email || 'Someone';
+        return `${who} named speakers in the transcript of your recording ${n.payload?.document?.title ?? ''}. Its history shows each name; press a name on the page to change it.`;
+      }
       // Someone let you, or a group of yours, ask an agent (adr/0051).
       // An improvement someone started finished (adr/0053).
       case 'improvement.done': {
@@ -468,6 +475,7 @@
       case 'comment.resolved':
         return { name: p.by_name };
       case 'check.outdated':
+      case 'recording.speakers_named':
         return { name: p.by_name };
       case 'check.expired':
         return { icon: ClockAlert };

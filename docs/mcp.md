@@ -267,7 +267,7 @@ with, is in [MCP tools](reference/tools.md).
 | `unshare_folder` | write | End a folder share; optionally take back what it shared |
 | `list_folder_shares` | read | Which folders this person shares, with whom |
 | `ingest_text` | write | File given material into `raw`, as supplied |
-| `name_speaker` | write | Say who a speaker of a transcript is, when the person says so: the page's next version carries the name, and where the service gives voiceprints the voice is remembered for that person's later recordings ([transcription.md](transcription.md#naming-the-speakers)). Offered when the server transcribes; for a person's own tool in a conversation only |
+| `name_speaker` | write | Say who a speaker of a transcript is, when the person says so: the page's next version carries the name, and where the service gives voiceprints the voice is remembered for that person's own later recordings ([transcription.md](transcription.md#naming-the-speakers)). On a transcript the person can read: their own recording's, or one shared with them, whose owner is told. Offered when the server transcribes; for a person's own tool in a conversation only |
 | `list_groups` | read | Teams that can be shared with, and which this person is in; `everyone` is the whole organisation |
 | `list_automations` | read | Scripts running for this person, and the trigger vocabulary |
 | `automation_runs` | read | What a script proposed, what was applied, and why the rest was refused |

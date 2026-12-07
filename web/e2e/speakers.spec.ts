@@ -4,8 +4,8 @@ import { DANA, failOnConsoleErrors, signIn, signInAs } from './helpers';
 import { startTranscriber } from './fixtures/transcriber';
 
 // Saying who a transcript's speakers are (docs/adr/0067). The engine calls
-// them Speaker 1 and Speaker 2; whoever added the recording presses a name
-// and types whose voice it is. Needs a server that transcribes: started with
+// them Speaker 1 and Speaker 2; whoever added the recording, or someone its
+// page is shared with, presses a name and types whose voice it is. Needs a server that transcribes: started with
 // CODNA_TRANSCRIBE_URL pointing at the fake in fixtures/transcriber.ts.
 
 let transcriber: { server: Server } | null = null;
@@ -41,7 +41,7 @@ function wav(n = 48_000): Buffer {
   return b;
 }
 
-test('whoever uploaded a recording says who its speakers are', async ({ page, browser }) => {
+test('whoever uploaded a recording, and someone it is shared with, say who its speakers are', async ({ page, browser }) => {
   test.setTimeout(90_000);
   const assertClean = failOnConsoleErrors(page);
   await signIn(page);
@@ -89,7 +89,8 @@ test('whoever uploaded a recording says who its speakers are', async ({ page, br
   expect(doc.frontmatter.speakers).toEqual(['Nino Beridze']);
   expect(doc.frontmatter.named_speakers).toEqual({ 'Nino Beridze': [first, second] });
 
-  // Someone it is shared with reads the names, and is not offered naming.
+  // Someone it is shared with reads the names and can put one right: the
+  // dialog says whose recording it is, and that they are told.
   const shared = await page.request.post('/api/share', {
     data: { documents: [doc.address], recipient: DANA.email, permission: 'read' },
   });
@@ -97,17 +98,31 @@ test('whoever uploaded a recording says who its speakers are', async ({ page, br
   {
     const other = await browser.newContext();
     const theirs = await other.newPage();
+    const theirsClean = failOnConsoleErrors(theirs);
     await signInAs(theirs, DANA);
     await theirs.goto(page.url());
-    await expect(theirs.locator('.prose p').first().locator('strong')).toHaveText('Nino Beridze');
-    await expect(theirs.locator('.prose strong.speaker-name')).toHaveCount(0);
-    await expect(theirs.getByTestId('recording-speakers')).toHaveCount(0);
-    const refused = await theirs.request.post(`/api/documents/${doc.id}/speakers`, {
-      data: { speaker: 'Nino Beridze', name: 'Someone Else' },
-    });
-    expect(refused.status()).toBe(403);
+    const theirNames = theirs.locator('.prose p > strong.speaker-name');
+    await expect(theirNames.first()).toHaveText('Nino Beridze');
+    await expect(theirs.getByTestId('recording-speakers').getByRole('button')).toHaveCount(1);
+    await theirNames.first().click();
+    const theirDialog = theirs.getByTestId('speaker-dialog');
+    await expect(theirDialog.getByTestId('speaker-not-mine')).toBeVisible();
+    await theirDialog.getByLabel('Name', { exact: true }).fill('Nino B.');
+    await theirDialog.getByRole('button', { name: 'Name', exact: true }).click();
+    await expect(theirDialog).toBeHidden();
+    await expect(theirs.locator('.prose p').first().locator('strong')).toHaveText('Nino B.');
+    theirsClean();
     await other.close();
   }
+  // Whoever added the recording is told, and the history says who did it.
+  const inbox = (await (await page.request.get('/api/me/notifications')).json()).notifications as
+    { type: string; payload: { by_name?: string; document?: { address?: string } } }[];
+  const told = inbox.filter((n) => n.type === 'recording.speakers_named');
+  expect(told).toHaveLength(1);
+  expect(told[0].payload.by_name).toBe('Dana');
+  expect(told[0].payload.document?.address).toBe(doc.address);
+  await page.goto('/inbox');
+  await expect(page.getByText('Dana named speakers in the transcript of your recording')).toBeVisible();
   assertClean();
 });
 

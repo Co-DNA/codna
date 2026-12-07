@@ -329,8 +329,8 @@ func (s *Server) routes() []route {
 		{"DELETE /api/recordings/{id}", content, s.handleDiscardRecording},
 		// A raw page's recording itself, to whoever can read the page.
 		{"GET /api/documents/{id}/recording", content, s.handleRecordingMedia},
-		// Who is speaking in its transcript, said by whoever added it
-		// (docs/adr/0067).
+		// Who is speaking in its transcript, said by someone who can read
+		// it (docs/adr/0067).
 		{"POST /api/documents/{id}/speakers", content, s.handleNameSpeaker},
 		{"GET /api/voices", content, s.handleVoices},
 		{"POST /api/voices/forget", content, s.handleForgetVoice},

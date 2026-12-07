@@ -141,10 +141,10 @@ func viewRecording(r recording.Recording) recordingView {
 	return v
 }
 
-// handleNameSpeaker gives a speaker of a page's transcript a name, for
-// whoever added the recording: every paragraph of theirs carries it, as the
-// page's next version, and their voice is remembered under it unless the
-// request says "remember": false (docs/adr/0067).
+// handleNameSpeaker gives a speaker of a page's transcript a name, for a
+// person who can read it: every paragraph of theirs carries it, as the
+// page's next version, and their voice is remembered under it, for the one
+// asking, unless the request says "remember": false (docs/adr/0067).
 func (s *Server) handleNameSpeaker(w http.ResponseWriter, r *http.Request) {
 	if s.recordings == nil {
 		s.fail(w, r, domain.ErrNotFound)

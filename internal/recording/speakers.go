@@ -16,10 +16,12 @@ import (
 )
 
 // Naming a transcript's speakers (docs/adr/0067). The engine tells voices
-// apart and calls them Speaker 1 and Speaker 2; whoever added the recording
-// knows who they are. Giving a speaker a name files a version of the page in
-// which every paragraph of theirs carries it. The words and the times stay
-// the engine's. The voice is remembered with the name (voices.go).
+// apart and calls them Speaker 1 and Speaker 2; the people who were there
+// know who they are: whoever added the recording, and the people its
+// transcript is shared with. Giving a speaker a name files a version of the
+// page in which every paragraph of theirs carries it. The words and the times
+// stay the engine's. The voice is remembered with the name, for the one who
+// gave it (voices.go).
 
 // maxSpeakerName is how long a speaker's name may be, in characters: what
 // the transcription contract allows a speaker (docs/transcription.md).
@@ -29,11 +31,42 @@ const maxSpeakerName = 200
 // labels each name a person gave replaced.
 const metaNamedSpeakers = "named_speakers"
 
+// NotifyNamed tells whoever added a recording that someone its transcript is
+// shared with named speakers in it. Their page gained a version they did not
+// make; its history says who was named.
+const NotifyNamed = "recording.speakers_named"
+
+// names says the one asking is someone who names speakers at all: a person,
+// in person or through their own AI tool in a conversation. Not management,
+// not an agent with its own account, not a run nobody watches.
+func names(actor domain.Actor) bool {
+	return actor.ID != uuid.Nil && !actor.IsManagement() && !actor.WritesAsAgent()
+}
+
+// hasTranscript says a recording has speakers to name: its transcript is
+// here.
+func hasTranscript(r sqlcgen.Recording) bool {
+	return r.Status == StatusDone && r.DocumentID != nil && r.IngestionID != nil
+}
+
 // canName says whether the one asking may name a recording's speakers: a
-// person, whose recording it is, once its transcript is here.
-func canName(actor domain.Actor, r sqlcgen.Recording) bool {
-	return r.UserID == actor.ID && actor.ID != uuid.Nil && !actor.IsManagement() && !actor.WritesAsAgent() &&
-		r.Status == StatusDone && r.DocumentID != nil && r.IngestionID != nil
+// person who can read its transcript, once it is here. Whoever added the
+// recording, and the people its page is shared with.
+func (s *Service) canName(ctx context.Context, actor domain.Actor, r sqlcgen.Recording) bool {
+	if !names(actor) || !hasTranscript(r) {
+		return false
+	}
+	return r.UserID == actor.ID || s.reads(ctx, actor, *r.DocumentID)
+}
+
+// reads says the one asking can read a page now, as its grants stand.
+func (s *Service) reads(ctx context.Context, actor domain.Actor, docID uuid.UUID) bool {
+	readable, err := s.store.Readable(ctx, actor, []uuid.UUID{docID})
+	if err != nil {
+		s.log.Warn("could not tell who reads a transcript", "document_id", docID, "error", err)
+		return false
+	}
+	return readable[docID]
 }
 
 // Naming is what giving a speaker a name did.
@@ -47,28 +80,31 @@ type Naming struct {
 	Remembered int
 }
 
-// NameSpeaker gives one speaker of a transcript a name, for whoever added
-// the recording. speaker is the label the page uses now, the engine's or a
-// name given before; every paragraph of theirs carries name from then on, as
-// the page's next version. Given the name of another speaker, the two become
-// one. Given the name a speaker was given by voice, it confirms it.
+// NameSpeaker gives one speaker of a transcript a name, for someone who can
+// read it: whoever added the recording, or a person its page is shared with.
+// speaker is the label the page uses now, the engine's or a name given
+// before; every paragraph of theirs carries name from then on, as the page's
+// next version. Given the name of another speaker, the two become one. Given
+// the name a speaker was given by voice, it confirms it. When it was not the
+// one who added the recording, that person is told.
 //
 // With remember, and a recording that came with voiceprints, the speaker's
-// voice is kept under the name, and the name is given to that voice in the
-// same person's later recordings; without, whatever was kept of that speaker
-// is forgotten.
+// voice is kept under the name for the one who gave it, and the name is given
+// to that voice in their own later recordings; without, whatever they kept
+// of that speaker is forgotten.
 func (s *Service) NameSpeaker(ctx context.Context, actor domain.Actor, docID uuid.UUID, speaker, name string, remember bool) (Naming, error) {
 	row, err := s.store.RecordingForDocument(ctx, &docID)
 	if err != nil {
 		return Naming{}, domain.ErrNotFound
 	}
-	if actor.ID == uuid.Nil || actor.IsManagement() || actor.WritesAsAgent() {
+	if !names(actor) {
 		return Naming{}, domain.Denied("name this speaker", domain.Decision{Reason: "only a person, or their AI tool in a conversation, can say who is speaking"})
 	}
-	if row.UserID != actor.ID {
-		return Naming{}, domain.Denied("name this speaker", domain.Decision{Reason: "only whoever added the recording can name its speakers"})
+	// Someone who cannot read the page is not told there is one.
+	if !s.reads(ctx, actor, docID) {
+		return Naming{}, domain.ErrNotFound
 	}
-	if !canName(actor, row) {
+	if !hasTranscript(row) {
 		return Naming{}, domain.Invalid("this recording has no transcript yet, so there is nobody to name")
 	}
 	doc, err := s.store.GetDocument(ctx, docID)
@@ -128,6 +164,7 @@ func (s *Service) NameSpeaker(ctx context.Context, actor domain.Actor, docID uui
 	}, summary); err != nil {
 		return Naming{}, err
 	}
+	s.tellNamed(ctx, actor, row, doc)
 	labels, ok := after[name]
 	if !ok {
 		// Named back to the engine's own label: nobody's name, so nothing of
@@ -135,6 +172,53 @@ func (s *Service) NameSpeaker(ctx context.Context, actor domain.Actor, docID uui
 		labels, remember = before, false
 	}
 	return Naming{Recording: s.view(ctx, actor, row), Voiced: voiced(labels), Remembered: s.remember(ctx, actor, row, name, labels, remember)}, nil
+}
+
+// tellNamed tells whoever added a recording that someone else named speakers
+// in its transcript: once for each person, until it is read. A page that is
+// theirs changed without them, and the names are words put in people's
+// mouths; the notice is what lets them look, and name a speaker back.
+func (s *Service) tellNamed(ctx context.Context, actor domain.Actor, row sqlcgen.Recording, doc sqlcgen.Document) {
+	if row.UserID == actor.ID {
+		return
+	}
+	unread := "unread"
+	waiting, err := s.store.ListNotifications(ctx, sqlcgen.ListNotificationsParams{
+		RecipientID: row.UserID, Status: &unread, RowLimit: 200,
+	})
+	if err != nil {
+		s.log.Warn("could not tell a recording's owner its speakers were named", "recording_id", row.ID, "error", err)
+		return
+	}
+	by := actor.ID.String()
+	for _, n := range waiting {
+		if n.Type != NotifyNamed || n.SubjectID == nil || *n.SubjectID != doc.ID {
+			continue
+		}
+		var told struct {
+			ByID string `json:"by_id"`
+		}
+		if json.Unmarshal(n.Payload, &told) == nil && told.ByID == by {
+			return
+		}
+	}
+	payload, err := json.Marshal(map[string]any{
+		"by_id": by, "by_name": actor.Name, "by_email": actor.Email,
+		"document": map[string]any{
+			"id":      doc.ID,
+			"title":   doc.Title,
+			"address": domain.Address{Space: domain.Space(doc.Space), Path: doc.Path, Slug: doc.Slug}.String(),
+		},
+	})
+	if err == nil {
+		_, err = s.store.CreateNotification(ctx, sqlcgen.CreateNotificationParams{
+			ID: domain.NewID(), RecipientID: row.UserID, Type: NotifyNamed,
+			SubjectType: "document", SubjectID: &doc.ID, Payload: payload,
+		})
+	}
+	if err != nil {
+		s.log.Warn("could not tell a recording's owner its speakers were named", "recording_id", row.ID, "error", err)
+	}
 }
 
 // renameSpeaker gives every paragraph that opens with one speaker's label

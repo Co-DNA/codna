@@ -16,6 +16,13 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
   management's audit as `connection.read`: who asked, the connection, whether it was answered and
   how many rows it gave. The statement and its parameters are not kept.
 
+### Changed
+
+- Someone a transcript is shared with can say who its speakers are, on the page or through their
+  AI tool; before, only whoever added the recording could. Whoever added it is told in their
+  inbox, and the page's history says who gave which name. A voice named that way is remembered for
+  the one who named it.
+
 ### Fixed
 
 - `./selfhost` runs the instance with what its `selfhost.env` says, whatever the shell has: a

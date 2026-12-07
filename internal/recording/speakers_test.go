@@ -1,12 +1,14 @@
 package recording
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/Co-DNA/codna/internal/domain"
+	"github.com/Co-DNA/codna/internal/store/sqlcgen"
 )
 
 // transcribed is a recording whose transcript has arrived: Speaker 1 and
@@ -107,19 +109,115 @@ func TestNamingASpeaker(t *testing.T) {
 	}
 }
 
-// Naming is for whoever added the recording, and for a person.
-func TestOnlyWhoAddedItNamesItsSpeakers(t *testing.T) {
+// shareWith shares a recording's transcript with someone, to read.
+func (h *harness) shareWith(rec Recording, reader domain.Actor) {
+	h.t.Helper()
+	if _, err := st.GrantAccess(h.ctx, sqlcgen.GrantAccessParams{
+		ID: domain.NewID(), DocumentID: *rec.Document, PrincipalType: sqlcgen.PrincipalTypeUser,
+		PrincipalID: reader.ID, Permission: sqlcgen.PermissionRead, GrantedBy: &h.actor.ID, GrantReason: "meeting_invite",
+	}); err != nil {
+		h.t.Fatalf("share: %v", err)
+	}
+}
+
+// told is the notices someone has that speakers were named in a recording
+// of theirs.
+func (h *harness) told(owner domain.Actor) []sqlcgen.Notification {
+	h.t.Helper()
+	all, err := st.ListNotifications(h.ctx, sqlcgen.ListNotificationsParams{RecipientID: owner.ID, RowLimit: 50})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	var out []sqlcgen.Notification
+	for _, n := range all {
+		if n.Type == NotifyNamed {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// Naming is for a person who can read the transcript: whoever added the
+// recording, and the people its page is shared with. Whoever added it is
+// told when someone else names a speaker in it.
+func TestWhoReadsATranscriptNamesItsSpeakers(t *testing.T) {
 	h := newHarness(t, true)
 	rec := h.transcribed()
 	doc := *rec.Document
 
-	other := h.person("reader@codna.test")
-	if v, _ := h.svc.ForDocument(h.ctx, other, doc); v.CanNameSpeakers {
-		t.Fatal("someone else is offered naming")
+	// Not shared with: there is no such page for them.
+	stranger := h.person("stranger@codna.test")
+	if v, _ := h.svc.ForDocument(h.ctx, stranger, doc); v.CanNameSpeakers {
+		t.Fatal("someone who cannot read the page is offered naming")
 	}
-	if _, err := h.svc.NameSpeaker(h.ctx, other, doc, "Speaker 1", "Nino", true); !errors.Is(err, domain.ErrForbidden) {
-		t.Fatalf("someone else naming: %v", err)
+	if _, err := h.svc.NameSpeaker(h.ctx, stranger, doc, "Speaker 1", "Nino", true); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("a stranger naming: %v", err)
 	}
+
+	// Shared to read: they were in the room too.
+	reader := h.person("reader@codna.test")
+	h.shareWith(rec, reader)
+	if v, _ := h.svc.ForDocument(h.ctx, reader, doc); !v.CanNameSpeakers || v.Mine {
+		t.Fatalf("someone it is shared with is not offered naming: %+v", v)
+	}
+	naming, err := h.svc.NameSpeaker(h.ctx, reader, doc, "Speaker 2", "Levan", true)
+	if err != nil {
+		t.Fatalf("a reader naming: %v", err)
+	}
+	if !naming.Recording.CanNameSpeakers || naming.Recording.Mine || naming.Recording.CanRetry {
+		t.Fatalf("after a reader named: %+v", naming.Recording)
+	}
+	d := h.page(rec)
+	if d.Version != 3 || !strings.Contains(d.Content, "**Levan** (0:09) ") {
+		t.Fatalf("v%d:\n%s", d.Version, d.Content)
+	}
+	if got := meta(t, d, "named_speakers"); !reflect.DeepEqual(got, map[string]any{"Levan": []any{"Speaker 2"}}) {
+		t.Fatalf("named_speakers %v", got)
+	}
+	// The version says who brought it, and whoever added the recording is
+	// told: once, however many speakers that person goes on to name.
+	revs, err := st.ListRevisions(h.ctx, sqlcgen.ListRevisionsParams{DocumentID: doc, RowLimit: 10})
+	if err != nil || len(revs) == 0 || revs[0].AuthorID == nil || *revs[0].AuthorID != reader.ID {
+		t.Fatalf("the version is not the reader's: %+v %v", revs, err)
+	}
+	if _, err := h.svc.NameSpeaker(h.ctx, reader, doc, "Speaker 1", "Nino", true); err != nil {
+		t.Fatal(err)
+	}
+	notices := h.told(h.actor)
+	if len(notices) != 1 || notices[0].SubjectID == nil || *notices[0].SubjectID != doc {
+		t.Fatalf("whoever added it was told: %+v", notices)
+	}
+	var said struct {
+		ByName   string `json:"by_name"`
+		Document struct {
+			Address string `json:"address"`
+		} `json:"document"`
+	}
+	if err := json.Unmarshal(notices[0].Payload, &said); err != nil || said.ByName != "reader" || said.Document.Address != rec.Address {
+		t.Fatalf("the notice says %s (%v)", notices[0].Payload, err)
+	}
+	if got := h.told(reader); len(got) != 0 {
+		t.Fatalf("the one who named was told of their own naming: %+v", got)
+	}
+	// Whoever added it names a speaker back, and nobody is told of that.
+	if _, err := h.svc.NameSpeaker(h.ctx, h.actor, doc, "Nino", "Speaker 1", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.told(h.actor); len(got) != 1 {
+		t.Fatalf("told of their own naming: %+v", got)
+	}
+
+	// The share taken back: they name nobody.
+	if _, err := st.Pool().Exec(h.ctx, `DELETE FROM document_access WHERE document_id = $1 AND principal_id = $2`, doc, reader.ID); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := h.svc.ForDocument(h.ctx, reader, doc); v.CanNameSpeakers {
+		t.Fatal("offered naming after the share was taken back")
+	}
+	if _, err := h.svc.NameSpeaker(h.ctx, reader, doc, "Levan", "Someone", true); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("naming after the share was taken back: %v", err)
+	}
+
 	unattended := h.actor
 	unattended.Unattended = true
 	if v, _ := h.svc.ForDocument(h.ctx, unattended, doc); v.CanNameSpeakers {
@@ -141,8 +239,8 @@ func TestOnlyWhoAddedItNamesItsSpeakers(t *testing.T) {
 	if _, err := h.svc.NameSpeaker(h.ctx, h.actor, doc, "Speaker 1", strings.Repeat("ნ", maxSpeakerName), true); err != nil {
 		t.Fatalf("a name of %d characters: %v", maxSpeakerName, err)
 	}
-	if d := h.page(rec); d.Version != 3 {
-		t.Fatalf("v%d after one name given", d.Version)
+	if d := h.page(rec); d.Version != 6 {
+		t.Fatalf("v%d after the names given", d.Version)
 	}
 }
 

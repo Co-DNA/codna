@@ -217,11 +217,11 @@ type Recording struct {
 	Mine     bool
 	CanRetry bool
 	// CanNameSpeakers says the one asking may say who its transcript's
-	// speakers are (docs/adr/0067).
+	// speakers are (docs/adr/0067): they can read it.
 	CanNameSpeakers bool
 	// VoicedSpeakers is the speakers, as the page names them now, whose
 	// voice the recording has a voiceprint of: naming one of them remembers
-	// their voice. Only for whoever may name them.
+	// their voice, for the one who names them. Only for whoever may.
 	VoicedSpeakers []string
 	// Meeting is set on a recording of a meeting.
 	Meeting *Meeting
@@ -245,7 +245,7 @@ func (s *Service) view(ctx context.Context, actor domain.Actor, r sqlcgen.Record
 	if r.Error != nil {
 		v.Error = *r.Error
 	}
-	v.CanNameSpeakers = canName(actor, r)
+	v.CanNameSpeakers = s.canName(ctx, actor, r)
 	if r.DocumentID != nil {
 		if d, err := s.store.GetDocument(ctx, *r.DocumentID); err == nil && d.DeletedAt == nil {
 			v.Address = domain.Address{Space: domain.Space(d.Space), Path: d.Path, Slug: d.Slug}.String()

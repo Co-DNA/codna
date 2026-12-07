@@ -24,12 +24,14 @@ import (
 // recordings (docs/adr/0067).
 //
 // A transcription service that makes voiceprints hands one back for each
-// speaker of a recording. They are kept with the recording. When whoever
-// added it says who a speaker is, that speaker's voiceprint is kept under the
-// name, for that person; and when a later recording of theirs comes back, a
-// speaker whose voiceprint lies close enough to a named one, and closer to it
-// than to anyone else's, is given the name. The core holds no model: it
-// compares lists of numbers, by the threshold the service gave with them.
+// speaker of a recording. They are kept with the recording. When someone who
+// may name its speakers says who one is, that speaker's voiceprint is kept
+// under the name, for the person who said so; and when a later recording of
+// theirs comes back, a speaker whose voiceprint lies close enough to a named
+// one, and closer to it than to anyone else's, is given the name. A voice
+// named in someone else's recording is known in the namer's recordings, not
+// in that someone's. The core holds no model: it compares lists of numbers,
+// by the threshold the service gave with them.
 
 // metaRecognised is the frontmatter field that says which names were given
 // by voice, and which of the engine's labels each replaced. A name a person
@@ -412,11 +414,13 @@ func (s *Service) ForgetVoice(ctx context.Context, actor domain.Actor, name stri
 }
 
 // Leaving forgets the voices a person kept as their account is switched off
-// (docs/adr/0067): the ones they named, and what their recordings kept of
-// each speaker, which only they could have named. A voiceprint identifies
-// whoever spoke, most of them people other than the one leaving, and it was
-// kept for that one person's use alone. Run in the transaction that
-// deactivates them. Their transcripts stay as pages do, names and all.
+// (docs/adr/0067): the ones they named, in their own recordings and in ones
+// shared with them, and what their recordings kept of each speaker. A
+// voiceprint identifies whoever spoke, most of them people other than the
+// one leaving, and it was kept for that one person's use alone. A voice
+// someone else named in one of their recordings is that someone's, and
+// stays. Run in the transaction that deactivates them. Their transcripts
+// stay as pages do, names and all.
 func Leaving(ctx context.Context, q *sqlcgen.Queries, personID uuid.UUID) error {
 	if _, err := q.ForgetVoicesOf(ctx, personID); err != nil {
 		return fmt.Errorf("forget the voices they named: %w", err)

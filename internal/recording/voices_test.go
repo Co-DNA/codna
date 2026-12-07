@@ -357,3 +357,54 @@ func TestKeptVoiceprints(t *testing.T) {
 		t.Fatal("kept voiceprints of no model")
 	}
 }
+
+// A voice named in someone else's recording is the namer's: it is known in
+// the recordings they add themself, and not in the owner's, who named nobody.
+func TestAVoiceNamedInASharedRecordingIsTheNamers(t *testing.T) {
+	h := newHarness(t, true)
+	nino, levan := voice(21), voice(22)
+	reader := h.person("invited@codna.test")
+
+	theirs := h.recorded(h.actor, "Monday", sounding("m1", map[string][]float32{"Speaker 1": nino, "Speaker 2": levan}))
+	h.shareWith(theirs, reader)
+	if v, _ := h.svc.ForDocument(h.ctx, reader, *theirs.Document); !reflect.DeepEqual(v.VoicedSpeakers, []string{"Speaker 1", "Speaker 2"}) {
+		t.Fatalf("a reader is shown these voices to remember: %v", v.VoicedSpeakers)
+	}
+	naming, err := h.svc.NameSpeaker(h.ctx, reader, *theirs.Document, "Speaker 1", "Nino", true)
+	if err != nil || !naming.Voiced || naming.Remembered != 1 {
+		t.Fatalf("a reader naming: %+v %v", naming, err)
+	}
+	if voices, err := h.svc.Voices(h.ctx, reader); err != nil || len(voices) != 1 || voices[0].Name != "Nino" {
+		t.Fatalf("the reader's voices %+v %v", voices, err)
+	}
+	if voices, err := h.svc.Voices(h.ctx, h.actor); err != nil || len(voices) != 0 {
+		t.Fatalf("the owner's voices %+v %v", voices, err)
+	}
+
+	// The owner's next recording of the same people names nobody by voice.
+	next := h.recorded(h.actor, "Tuesday", sounding("m1", map[string][]float32{"Speaker 1": heard(nino, 31), "Speaker 2": levan}))
+	if content, meta, _ := h.pageOf(h.actor, next); strings.Contains(content, "Nino") || meta[metaRecognised] != nil {
+		t.Fatalf("the owner's recording was named from a reader's voices:\n%s", content)
+	}
+	// The reader's own recording does.
+	mine := h.recorded(reader, "Mine", sounding("m1", map[string][]float32{"Speaker 1": heard(nino, 32), "Speaker 2": levan}))
+	if content, meta, _ := h.pageOf(reader, mine); !strings.HasPrefix(content, "**Nino** (0:00) ") ||
+		!reflect.DeepEqual(meta[metaRecognised], map[string]any{"Nino": []any{"Speaker 1"}}) {
+		t.Fatalf("the reader's recording was not named:\n%s\n%v", content, meta)
+	}
+
+	// Named without remembering, a reader forgets what they kept of that
+	// speaker, and nothing of the owner's is touched.
+	if _, err := h.svc.NameSpeaker(h.ctx, h.actor, *theirs.Document, "Speaker 2", "Levan", true); err != nil {
+		t.Fatal(err)
+	}
+	if naming, err = h.svc.NameSpeaker(h.ctx, reader, *theirs.Document, "Nino", "Nino", false); err != nil || naming.Remembered != 0 {
+		t.Fatalf("forgetting: %+v %v", naming, err)
+	}
+	if voices, _ := h.svc.Voices(h.ctx, reader); len(voices) != 0 {
+		t.Fatalf("the reader still keeps %+v", voices)
+	}
+	if voices, _ := h.svc.Voices(h.ctx, h.actor); len(voices) != 1 || voices[0].Name != "Levan" {
+		t.Fatalf("the owner keeps %+v", voices)
+	}
+}

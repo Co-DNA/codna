@@ -1,7 +1,8 @@
 # 0067 · A transcript's speakers can be named, and a named voice is recognised in later recordings
 
-**Status:** Accepted · 2026-12-02, reworked 2026-12-03. Built: naming a speaker, on the page and
-through an AI tool; remembering the named voice; naming it in later recordings. Amends
+**Status:** Accepted · 2026-12-02, reworked 2026-12-03, widened 2026-12-07. Built: naming a
+speaker, on the page and through an AI tool, by whoever added the recording and by the people its
+transcript is shared with; remembering the named voice; naming it in later recordings. Amends
 [0017](0017-recordings-become-raw-transcripts.md), which left naming people "for whoever reads the
 transcript" and gave them no way to do it. Prompted by uploads: Tornike asked, on 2026-12-02,
 whether a recording's `Speaker 1` and `Speaker 2` could carry people's names, and on 2026-12-03
@@ -10,7 +11,9 @@ and the next meeting says Tornike.
 
 The first version of this record, a day older, kept a voice only after a separate agreement by the
 person speaking, and let only a person name a speaker. Both changed; the section
-[What changed on 2026-12-03](#what-changed-on-2026-12-03) says why.
+[What changed on 2026-12-03](#what-changed-on-2026-12-03) says why. Until 2026-12-07 only whoever
+added a recording named its speakers;
+[What changed on 2026-12-07](#what-changed-on-2026-12-07) says why that widened.
 
 ## Context
 
@@ -48,8 +51,9 @@ is marked as such until a person confirms it.
 
 ### Naming a speaker
 
-**Whoever added a recording says who a speaker is, and every paragraph of that speaker carries the
-name.** There are two ways to say it, and they do the same thing:
+**Someone who can read the transcript says who a speaker is, and every paragraph of that speaker
+carries the name.** Whoever added the recording, and the people its page is shared with. There are
+two ways to say it, and they do the same thing:
 
 - In the web UI the speaker's label is pressed, in the transcript or in the recording's panel, and
   a name is typed. The people of the instance are offered, and any name can be written, since the
@@ -82,11 +86,17 @@ Naming both `Speaker 1` and `Speaker 3` "Nino Beridze" is how that is put right,
 `named_speakers` then lists both. Naming them apart again is not offered: the earlier version is in
 the history for that.
 
-**Only whoever added the recording, in person or through their own AI tool in a conversation.** Not
-someone the page is shared with, not management, not an agent with its own account
+**Only a person who can read the transcript, in person or through their own AI tool in a
+conversation.** Whoever added the recording, and anyone its page is shared with: by name, through a
+group, or through its folder. Not management, not an agent with its own account
 ([0021](0021-agents-are-members.md)), and not a run nobody watches
-([0060](0060-a-run-nobody-watches-changes-nothing-people-wrote.md)). It is their recording and their say-so;
-the others ask them.
+([0060](0060-a-run-nobody-watches-changes-nothing-people-wrote.md)). Someone who cannot read the
+page is told there is no such page. A share taken back takes the naming with it.
+
+**Whoever added the recording is told when someone else names its speakers.** Their inbox says who
+did, once for each person until it is read, and links the page; the page's history says which
+speaker was given which name, by whom. A name they do not agree with is put right the way it was
+given, by naming the speaker again, and the version before stays in the history.
 
 **A name is words.** Up to 200 characters, as the transcription contract allows a speaker. It is
 not tied to an account: most of the people in a recording have none.
@@ -118,6 +128,11 @@ is the smallest circle that does what was asked, and it means nobody finds their
 colleague's uploads because a third person named them once. An instance-wide set of voices, kept by
 its people together, is left for when it is asked for.
 
+That holds when the recording is someone else's. Erin, naming Nino in a recording Dana added and
+shared with her, keeps Nino's voice for herself: the recordings Erin adds name it, and Dana's next
+recording does not, because Dana named nobody. The voice stays Erin's if the share is later taken
+back, as a named voice outlives its recording.
+
 **The person sees what is remembered, and forgets it.** Settings lists the names, with how many
 recordings each was named in, and a Forget button that deletes every voiceprint under that name.
 Naming a speaker with `remember` off forgets what was kept of that speaker of that recording. A
@@ -127,8 +142,9 @@ voice was the point of remembering, not the recording.
 **Made true on 2026-12-05.** Neither half of that held as built. An account is never deleted, only
 switched off, so nothing went with it; and a recording was never deleted, so what it kept of every
 speaker stayed after its transcript was purged. Now, when an account is switched off, the voices
-its person named are deleted, and so is what their recordings kept of each speaker, which only
-they could have named: switched on again, they start with none. And when a transcript is purged
+its person named are deleted, and so is what their recordings kept of each speaker: switched on
+again, they start with none. A voice someone else named in one of their recordings is that
+person's, and stays. And when a transcript is purged
 from the trash, its recording goes with it, with the audio and its speakers' voiceprints. A named
 voice still outlives the recording it was named in, as above.
 
@@ -202,6 +218,24 @@ the plain thing instead, and three points gave way:
   under the instance's own backups and deletion, and never leaving the instance. The service
   computes and forgets.
 
+### What changed on 2026-12-07
+
+Until then only whoever added a recording named its speakers, and "anyone who can read the page
+names its speakers" was among the alternatives rejected: more names sooner, and a quiet way to put
+words in someone's mouth on a page that is not yours.
+
+Recordings fetched from a meeting service showed what that cost. Such a recording is filed for the
+meeting's organiser and shared with the people who were invited
+([0066](0066-a-teams-recording-is-shared-with-the-people-invited.md)). Everyone in the meeting
+knows whose voice is whose, and all but one of them could only read `Speaker 3` and ask the
+organiser to do the naming. Tornike met it on 2026-12-07, on a meeting he was in and had not
+organised, and asked for it to change.
+
+So the rule follows who can read the transcript, and the objection is met by making the act loud
+instead of forbidding it: the version says who named whom, as it always did, and whoever added the
+recording is told. What stays as it was: a person, in person or through their own tool; a name is
+words; the voice is the namer's.
+
 **A voiceprint is biometric data, and this record does not settle what the law asks.** Whether the
 people recorded must be told or must agree depends on where an instance's people are and on what
 the recordings are of; that is for whoever runs the instance to settle, as it is for recording them
@@ -213,9 +247,15 @@ remembered is one person's, visible to them, and theirs to delete.
 
 - A transcript reads as a conversation between people, search finds a recording by who spoke in
   it, and an AI tool writing a wiki page from it can say who said what, from the first version.
-- A raw page gains versions that a person caused, beyond renaming a meeting. The rule holds as
-  [0004](0004-three-spaces.md) states it: nobody types into raw, and each version says who brought
-  it.
+- A raw page gains versions that a person caused, beyond renaming a meeting, and since 2026-12-07
+  a person other than the one who added it. The rule holds as [0004](0004-three-spaces.md) states
+  it: nobody types into raw, and each version says who brought it.
+- A person who only reads a recurring meeting's recordings names its speakers again each time:
+  what they named is known in their own recordings, and the organiser's next one is compared with
+  the organiser's voices. Voices kept by an instance's people together would end that; it is still
+  left for when it is asked for.
+- Someone who reads a transcript keeps a voiceprint of a speaker they name in it, though the
+  recording is not theirs, and keeps it after the page stops being shared with them.
 - The database holds biometric data: a voiceprint of every speaker of a recording that came with
   them, named or not, and named copies. Backups hold it too. An instance whose service sends none
   holds none.
@@ -250,8 +290,12 @@ remembered is one person's, visible to them, and theirs to delete.
   and they are who the names are for.
 - **Letting people edit a transcript freely.** Fixing a misheard word is a real wish. It makes raw
   something people write in, and the wiki is where a corrected account belongs.
-- **Anyone who can read the page names its speakers.** More names sooner, and a quiet way to put
-  words in someone's mouth on a page that is not yours.
+- **Only whoever added the recording names its speakers.** The rule until 2026-12-07. It kept a
+  page's names to one person's say-so, and left everyone else who was in the meeting unable to say
+  what they knew.
+- **Someone the page is shared with suggests a name, and whoever added the recording accepts it.**
+  Safer than a write, and one more thing waiting in the organiser's inbox for every speaker of
+  every meeting; the names would mostly not arrive. Telling them afterwards asks nothing of them.
 - **An AI tool names the speakers from what is said** ("thanks, Nino"). Often right, and worth
   returning to as a suggestion the adder accepts. Not as a write.
 - **Naming each paragraph separately**, for when the engine gives a line to the wrong speaker. A

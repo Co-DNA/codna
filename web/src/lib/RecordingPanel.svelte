@@ -32,8 +32,8 @@
   // far can be transcribed onto the page at once, for an AI tool to start on.
   // A meeting planned for a time has its page before its call opens: when it
   // is, the guest link to send now, people to invite, and calling it off.
-  // Once the transcript is here, whoever added the recording says who its
-  // speakers are (adr/0067): here, or by pressing a name in the transcript.
+  // Once the transcript is here, whoever can read it says who its speakers
+  // are (adr/0067): here, or by pressing a name in the transcript.
   // A name the page gave by voice is marked, to be confirmed or put right.
 
   /** A time in the meeting, as the call's clock shows it: 12:34, 1:02:03. */
@@ -379,7 +379,7 @@
 {/if}
 {#if recording.can_name_speakers && recording.document_id}
   <SpeakerDialog bind:speaker={naming} documentId={recording.document_id} speakers={speakersOf(frontmatter)}
-    voiced={recording.voiced_speakers ?? []} {byVoice} onnamed={onchange} />
+    voiced={recording.voiced_speakers ?? []} {byVoice} mine={recording.mine} onnamed={onchange} />
 {/if}
 {#if canInvite && recording.document_id}
   <InviteDialog documentId={recording.document_id} {title} bind:open={inviting} />

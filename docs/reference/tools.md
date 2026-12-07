@@ -1039,11 +1039,11 @@ Answers with `id`, `folder`, `topic`, `status`, `reports`, `people`, `tools`, `l
 
 **Say who a speaker is.** Adds things, and removes nothing. Repeating it changes nothing more.
 
-When the person you work with tells you who a speaker of a transcript is ("Speaker 1 is Nino"), say so here: every line of that speaker carries the name, as the page's next version. It works on the transcript of a recording the person added themself. Where the transcription service gives voiceprints, the speaker's voice is remembered with the name, for this person, and their later recordings name that voice by themselves; a name given that way is in the page's recognised_speakers, and is put right, or confirmed, with this tool too. Name only whom the person named: do not guess a name from what is said in the recording.
+When the person you work with tells you who a speaker of a transcript is ("Speaker 1 is Nino"), say so here: every line of that speaker carries the name, as the page's next version. It works on the transcript of a recording the person added, and on one shared with them; whoever added that one is told. Where the transcription service gives voiceprints, the speaker's voice is remembered with the name, for this person, and their own later recordings name that voice by themselves; a name given that way is in the page's recognised_speakers, and is put right, or confirmed, with this tool too. Name only whom the person named: do not guess a name from what is said in the recording.
 
 Inputs:
 
-- `document` (string, required): Address like raw:2026/12/board-call, or a document id: the transcript of a recording the person added
+- `document` (string, required): Address like raw:2026/12/board-call, or a document id: the transcript of a recording, the person's own or one shared with them
 - `speaker` (string, required): Who to name, as the page calls them now: an engine's label like Speaker 1, or a name given before
 - `name` (string, required): The person's name, as the one you work with gave it, at most 200 characters
 - `remember` (true or false): Default true: the speaker's voice is kept with the name, and named in later recordings. false names them on this page only, and forgets what was kept of this speaker

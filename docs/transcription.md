@@ -165,8 +165,8 @@ that, so the service never has to reach the instance, which may well sit behind 
 - `engine`: what transcribed it, as the service names it. CoDNA shows it; it does not
   interpret it.
 - `speakers`: every label used in `segments`, in the order each first speaks. Empty when the
-  engine does not tell speakers apart. Labels are the engine's (`Speaker 1`); whoever added the
-  recording says who they are, on the page ([Naming the speakers](#naming-the-speakers)).
+  engine does not tell speakers apart. Labels are the engine's (`Speaker 1`); the people who read
+  the transcript say who they are, on the page ([Naming the speakers](#naming-the-speakers)).
 - `segments`: in order of `start`. Times are seconds from the start of the recording.
   `speaker` is one of `speakers`, or empty. `text` is what was said, as plain text.
 - `retained`: whether a copy of **this** recording was kept. It can differ from the policy
@@ -240,9 +240,10 @@ why, and whoever uploaded the recording can ask for it to be transcribed again. 
 
 ### Naming the speakers
 
-An engine tells voices apart and does not know whose they are. Whoever added the recording does.
-On the page of a finished transcript they press a speaker's label, in the transcript or under the
-player, and type a name: someone in the workspace, who is offered, or anyone else. Every paragraph
+An engine tells voices apart and does not know whose they are. The people who were there do:
+whoever added the recording, and the people its transcript is shared with. On the page of a
+finished transcript they press a speaker's label, in the transcript or under the player, and type
+a name: someone in the workspace, who is offered, or anyone else. Every paragraph
 of that speaker then carries the name, as the page's next version:
 
 ```markdown
@@ -263,9 +264,13 @@ named_speakers:
   AI tool can tell a name a person vouched for from a label nobody has looked at.
 - Two labels given the same name become one speaker: that is how a person the engine split in two
   is put right.
-- Only whoever added the recording can name its speakers: in the web UI, or by telling their AI
-  tool in a conversation, which calls `name_speaker` ([MCP](mcp.md)). Not someone the page is shared
-  with, not management, not an agent with its own account, and not a run nobody watches.
+- A person who can read the transcript can name its speakers: whoever added the recording, and
+  anyone its page is shared with, in the web UI or by telling their AI tool in a conversation, which
+  calls `name_speaker` ([MCP](mcp.md)). Not management, not an agent with its own account, and not
+  a run nobody watches.
+- When someone other than whoever added the recording names a speaker, that person finds it in
+  their inbox, and the page's history says who gave which name. Naming the speaker again puts a
+  name right.
 - A name is up to 200 characters. A meeting's transcript can be named the same way, for a guest who
   joined under the wrong name.
 
@@ -280,9 +285,9 @@ CoDNA makes none itself and holds no model. With them it does two things
 ([adr/0067](adr/0067-a-transcripts-speakers-can-be-named.md)):
 
 - **It remembers a voice a person names.** Naming a speaker keeps that speaker's voiceprint under
-  the name, for the person who named them. The web UI ticks "Remember this voice" and lets it be
-  cleared; the API and `name_speaker` take `"remember": false` for the same, which also forgets what
-  was kept of that speaker of that recording.
+  the name, for the person who named them, whoever added the recording. The web UI ticks "Remember
+  this voice" and lets it be cleared; the API and `name_speaker` take `"remember": false` for the
+  same, which also forgets what that person kept of that speaker of that recording.
 - **It names that voice in the same person's later recordings.** When a transcript arrives, each
   speaker's voiceprint is compared with the ones its owner named. A speaker close enough to one
   person, and clearly closer than to anyone else, carries that person's name from the page's first

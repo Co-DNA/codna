@@ -6,22 +6,25 @@
   import { ApiError, type Person } from '$lib/types';
 
   /** Saying who a speaker of a transcript is (adr/0067). The engine tells
-   *  voices apart and calls them Speaker 1 and Speaker 2; whoever added the
-   *  recording knows who they are. The name goes on every paragraph of that
-   *  speaker, as the page's next version; the words stay the engine's. The
-   *  people of the workspace are offered, and any name can be typed, since a
-   *  speaker is often someone outside it.
+   *  voices apart and calls them Speaker 1 and Speaker 2; the people who were
+   *  there know who they are: whoever added the recording, and the people its
+   *  page is shared with. The name goes on every paragraph of that speaker,
+   *  as the page's next version; the words stay the engine's. The people of
+   *  the workspace are offered, and any name can be typed, since a speaker is
+   *  often someone outside it. On someone else's recording the dialog says
+   *  that its owner is told.
    *
    *  Where the recording came with a voiceprint of the speaker, naming them
-   *  remembers their voice, unless the box is cleared, and this person's later
-   *  recordings name that voice by themselves. A name that came that way is
-   *  confirmed or put right here too. */
+   *  remembers their voice, unless the box is cleared, and this person's own
+   *  later recordings name that voice by themselves. A name that came that
+   *  way is confirmed or put right here too. */
   let {
     speaker = $bindable(null),
     documentId,
     speakers,
     voiced = [],
     byVoice = [],
+    mine = true,
     onnamed,
   }: {
     /** The speaker being named, as the page calls them now; null closes the dialog. */
@@ -33,6 +36,9 @@
     voiced?: string[];
     /** The names given by voice, which nobody has confirmed. */
     byVoice?: string[];
+    /** Whether the one naming added the recording. Someone it is shared with
+     *  is told that whoever did hears of it. */
+    mine?: boolean;
     onnamed: () => void;
   } = $props();
 
@@ -113,12 +119,22 @@
   </header>
   {#if guessed}
     <p class="small muted" data-testid="speaker-by-voice">
-      Nobody said so: the voice is close to one you named {who} before. Confirm it, or type who it really is.
+      {#if mine}
+        Nobody said so: the voice is close to one you named {who} before. Confirm it, or type who it really is.
+      {:else}
+        Nobody said so: the voice is close to one that whoever added this recording named {who} before. Confirm it,
+        or type who it really is.
+      {/if}
     </p>
   {:else}
     <p class="small muted">
       Every line of theirs in this transcript carries the name. What was said stays as it was transcribed, and the
       page gains a version, so the one before is in its history.
+    </p>
+  {/if}
+  {#if !mine}
+    <p class="small muted" data-testid="speaker-not-mine">
+      This recording is someone else’s, shared with you. They are told that you named its speakers.
     </p>
   {/if}
   <form onsubmit={save} novalidate>
@@ -140,7 +156,7 @@
         <input type="checkbox" bind:checked={remember} data-testid="speaker-remember" />
         <span>
           Remember this voice
-          <span class="muted">· your later recordings name it by themselves. Forget it any time in <a href="/settings#voices">Settings</a>.</span>
+          <span class="muted">· {mine ? 'your later recordings name it' : 'recordings you add yourself name it'} by themselves. Forget it any time in <a href="/settings#voices">Settings</a>.</span>
         </span>
       </label>
     {/if}

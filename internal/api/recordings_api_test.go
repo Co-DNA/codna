@@ -261,8 +261,8 @@ func TestUploadedAudioIsARecording(t *testing.T) {
 	}
 }
 
-// Whoever added a recording says who its speakers are; someone it is shared
-// with reads the names and cannot give any (docs/adr/0067).
+// Whoever added a recording says who its speakers are, and so does someone
+// it is shared with, of which whoever added it is told (docs/adr/0067).
 func TestNamingASpeakerThroughTheAPI(t *testing.T) {
 	fake := transcribetest.New()
 	fake.AutoFinish = true
@@ -313,18 +313,35 @@ func TestNamingASpeakerThroughTheAPI(t *testing.T) {
 		t.Fatalf("naming nobody: %d %v", status, body)
 	}
 
-	// Shared to read: the names are read, and are not theirs to give.
+	// Shared to read: they were there too, and say who a speaker is.
 	if status, body := c.do("POST", "/api/share", map[string]any{"documents": []string{address}, "recipient": "eve@codna.test", "permission": "read"}); status >= 300 {
 		t.Fatalf("share: %d %v", status, body)
 	}
 	eve := newClient(t)
 	eve.login("eve@codna.test", testPassword)
 	_, body = eve.do("GET", "/api/documents/by-address?address="+address, nil)
-	if onPage := body["document"].(map[string]any)["recording"].(map[string]any); onPage["can_name_speakers"] != false {
-		t.Fatalf("someone it is shared with is offered naming: %v", onPage)
+	if onPage := body["document"].(map[string]any)["recording"].(map[string]any); onPage["can_name_speakers"] != true || onPage["mine"] != false {
+		t.Fatalf("someone it is shared with is not offered naming: %v", onPage)
 	}
-	if status, body := eve.do("POST", "/api/documents/"+docID+"/speakers", map[string]any{"speaker": "Speaker 1", "name": "Someone Else"}); status != http.StatusForbidden {
+	status, body = eve.do("POST", "/api/documents/"+docID+"/speakers", map[string]any{"speaker": "Speaker 1", "name": "Nino Beridze"})
+	if status != http.StatusOK || body["recording"].(map[string]any)["mine"] != false {
 		t.Fatalf("naming by a reader: %d %v", status, body)
+	}
+	_, body = c.do("GET", "/api/documents/by-address?address="+address, nil)
+	if content := body["document"].(map[string]any)["content"].(string); !strings.Contains(content, "**Nino Beridze** (0:00) ") {
+		t.Fatalf("after a reader named: %s", content)
+	}
+	// Whoever added it finds that in their inbox.
+	_, body = c.do("GET", "/api/me/notifications", nil)
+	told := false
+	for _, n := range body["notifications"].([]any) {
+		n := n.(map[string]any)
+		if n["type"] == "recording.speakers_named" && n["payload"].(map[string]any)["by_name"] == "Eve" {
+			told = true
+		}
+	}
+	if !told {
+		t.Fatalf("whoever added the recording was not told: %v", body)
 	}
 	// Not shared with at all: there is no such page.
 	mallory := newClient(t)

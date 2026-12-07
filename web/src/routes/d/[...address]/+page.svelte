@@ -775,8 +775,8 @@
     return onSchemeChange(() => void drawDiagrams(el));
   });
 
-  // A transcript's speakers (adr/0067): whoever added the recording presses
-  // a name where it opens a paragraph, and says who that is.
+  // A transcript's speakers (adr/0067): someone who can read it presses a
+  // name where it opens a paragraph, and says who that is.
   let namingSpeaker = $state<string | null>(null);
   $effect(() => {
     const el = proseEl;
