@@ -646,7 +646,9 @@ script reads rather than posts to:
   `Authorization: Bearer …`, or [sign in](#signing-a-connection-in) with Google, Microsoft or
   another OAuth 2.0 provider instead.
 - **`postgres`**: a database, given as `postgres://user:password@host:5432/db`. Give it a user
-  that can only read; CoDNA reads it in a read-only transaction all the same.
+  that can only read; CoDNA reads it in a read-only transaction all the same. A query a person makes
+  through it themselves, from their chat or their own AI tool, is in management's audit, without
+  the statement ([chat.md](chat.md#the-companys-systems)).
 - **`jira`**: a Jira Cloud site, with an account's email and API token
   ([below](#jira-issues-in-one-read)).
 

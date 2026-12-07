@@ -10,6 +10,12 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 
 ## Unreleased
 
+### Added
+
+- A query a person makes through a postgres connection, from their chat or their own AI tool, is in
+  management's audit as `connection.read`: who asked, the connection, whether it was answered and
+  how many rows it gave. The statement and its parameters are not kept.
+
 ### Fixed
 
 - `./selfhost` runs the instance with what its `selfhost.env` says, whatever the shell has: a

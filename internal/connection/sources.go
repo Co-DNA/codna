@@ -91,6 +91,9 @@ type Answer struct {
 	Took  time.Duration `json:"-"`
 	// status is what an http source answered, for a test read.
 	status int
+	// count is how many rows a query gave, for the audit of a read a person
+	// made now.
+	count int
 }
 
 // ForScript is the answer as the script is given it.
@@ -429,7 +432,7 @@ func (s *Service) query(ctx context.Context, t target, req ReadRequest, a Answer
 		return a
 	}
 	buf.WriteByte(']')
-	a.Rows, a.Bytes = buf.Bytes(), buf.Len()
+	a.Rows, a.Bytes, a.count = buf.Bytes(), buf.Len(), n
 	return a
 }
 

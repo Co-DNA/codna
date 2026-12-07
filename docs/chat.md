@@ -81,6 +81,10 @@ one they read through.
 - **Reading** (`read_connection`) runs straight away, as any read does: an http source's JSON, a
   postgres source's rows in a read-only transaction, or a Jira search's issues, within the limits a
   run's reads have. "Bring my Jira tasks" is a Jira search as the person may use the connection.
+- **A query of a database is audited** as `connection.read`: who asked, through which connection,
+  whether it was answered and how many rows it gave. Never the statement or its parameters, which
+  may name the people asked about. An http read is a path its owner's API chose to serve; a query
+  is whatever its writer asks, so management can see how much a database is read, and by whom.
 - **A read made with POST waits for Do it,** as a send does. It sends a body to the API with the
   connection's secret, and the API cannot tell it from a write, so the card shows the body and says
   so. It is sent only where the connection's owner allows POST, and is audited as

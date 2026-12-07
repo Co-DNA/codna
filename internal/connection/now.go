@@ -47,14 +47,10 @@ func (s *Service) ReadAs(ctx context.Context, actor domain.Actor, req ReadReques
 		return Answer{}, domain.Invalid("%s is a %s connection, to send to with send_to_connection, not to read", c.Ref, c.Kind)
 	}
 	a := s.read(ctx, c, req)
-	// A read made with POST sent something, with the connection's secret:
-	// it is recorded as a send is, without what was sent.
-	if c.Kind == KindHTTP && PostsToRead(req) {
+	if details := readAudit(c, req, a); details != nil {
+		details["via"] = actor.Via
 		err := s.store.Tx(ctx, func(q *sqlcgen.Queries) error {
-			return audit.Record(ctx, q, actor, audit.Entry{Action: "connection.read", Details: map[string]any{
-				"connection": c.Label(), "kind": c.Kind, "method": http.MethodPost, "path": req.Path,
-				"answered": a.Error == "", "via": actor.Via,
-			}})
+			return audit.Record(ctx, q, actor, audit.Entry{Action: "connection.read", Details: details})
 		})
 		if err != nil {
 			return a, fmt.Errorf("record the read: %w", err)
@@ -64,6 +60,29 @@ func (s *Service) ReadAs(ctx context.Context, actor domain.Actor, req ReadReques
 		return a, domain.Invalid("%s", a.Error)
 	}
 	return a, nil
+}
+
+// readAudit is what the audit keeps of a read a person made now, or nil for
+// one it does not keep. Two kinds are kept. A read made with POST sent
+// something, with the connection's secret: it is recorded as a send is,
+// without what was sent. A query is whatever its writer asked of a database,
+// where an http read is a path its owner's API chose to serve: it is recorded
+// with how many rows it gave, and never the statement or its parameters, which
+// may name the people asked about.
+func readAudit(c Connection, req ReadRequest, a Answer) map[string]any {
+	switch {
+	case c.Kind == KindHTTP && PostsToRead(req):
+		return map[string]any{
+			"connection": c.Label(), "kind": c.Kind, "method": http.MethodPost, "path": req.Path,
+			"answered": a.Error == "",
+		}
+	case c.Kind == KindPostgres:
+		return map[string]any{
+			"connection": c.Label(), "kind": c.Kind,
+			"answered": a.Error == "", "rows": a.count, "truncated": a.Truncated,
+		}
+	}
+	return nil
 }
 
 // Sent is what sending through a connection did: a post, or a call to an API.

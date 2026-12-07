@@ -17,6 +17,7 @@ import (
 	"github.com/Co-DNA/codna/internal/secrets"
 	"github.com/Co-DNA/codna/internal/sharing"
 	"github.com/Co-DNA/codna/internal/store/sqlcgen"
+	"github.com/Co-DNA/codna/internal/testdb"
 )
 
 /* ------------------------------------ a person reads and sends, now -- */
@@ -227,5 +228,71 @@ func TestAReadWithABodyNeedsTheOwnersPOST(t *testing.T) {
 	// Both POST reads a person made are there, the refused one too; the GET is not.
 	if n != 2 || !strings.Contains(details, `"method": "POST"`) || strings.Contains(details, "x@acme.test") {
 		t.Errorf("%d reads audited, the last as %s", n, details)
+	}
+}
+
+// A query a person makes now, from their chat or their own AI tool, is in the
+// audit: who, through which connection, whether it was answered and how many
+// rows it gave. Never the statement or its parameters, which may name the
+// people asked about. A run's reads are not there; its record keeps them.
+func TestAQueryAPersonMakesNowIsAudited(t *testing.T) {
+	reset(t)
+	on(t)
+	members(t)
+	dsn, err := testdb.DSN("connection")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := reading(t, nil)
+	dana := person(t, "dana")
+	if _, err := svc.Create(ctx(), dana, connection.Input{Name: "db", Kind: connection.KindPostgres, URL: dsn}); err != nil {
+		t.Fatal(err)
+	}
+	audited := func() (n int, last string) {
+		t.Helper()
+		err := st.Pool().QueryRow(ctx(), `SELECT count(*), coalesce((array_agg(details::text ORDER BY created_at DESC, id DESC))[1], '')
+			FROM management_audit WHERE action = 'connection.read'`).Scan(&n, &last)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n, last
+	}
+
+	// A run's read is kept in the run's record, not here.
+	if a := svc.Read(ctx(), dana, map[string]connection.ReadRequest{"x": {Source: "db", SQL: "select 1"}}, false)["x"]; a.Error != "" {
+		t.Fatalf("a run's read = %+v", a)
+	}
+	if n, _ := audited(); n != 0 {
+		t.Fatalf("%d reads audited after a run's", n)
+	}
+
+	a, err := svc.ReadAs(ctx(), dana, connection.ReadRequest{
+		Source: "db", SQL: "select g, $1::text as who from generate_series(1, 3) g", Params: []any{"01024012345"},
+	})
+	if err != nil || a.Error != "" {
+		t.Fatalf("a query = %+v, %v", a, err)
+	}
+	n, last := audited()
+	if n != 1 {
+		t.Fatalf("%d reads audited after one query", n)
+	}
+	var details map[string]any
+	if err := json.Unmarshal([]byte(last), &details); err != nil {
+		t.Fatal(err)
+	}
+	if details["connection"] != "dana@codna.test/db" || details["kind"] != "postgres" ||
+		details["answered"] != true || details["rows"] != float64(3) || details["truncated"] != false {
+		t.Errorf("audited as %s", last)
+	}
+	if strings.Contains(last, "generate_series") || strings.Contains(last, "01024012345") {
+		t.Errorf("the audit keeps what was asked: %s", last)
+	}
+
+	// One that fails is there too, as not answered.
+	if _, err := svc.ReadAs(ctx(), dana, connection.ReadRequest{Source: "db", SQL: "select * from no_such_table"}); err == nil {
+		t.Fatal("a query of no table was answered")
+	}
+	if n, last := audited(); n != 2 || !strings.Contains(last, `"answered": false`) || strings.Contains(last, "no_such_table") {
+		t.Errorf("%d reads audited, the last as %s", n, last)
 	}
 }
