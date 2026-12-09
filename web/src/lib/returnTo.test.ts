@@ -23,6 +23,7 @@ describe('the page to return to after signing in', () => {
     expect(returnPath('/login')).toBe('/');
     expect(returnPath('/login?return=%2Fd%2Fwiki%3Ahandbook')).toBe('/');
     expect(returnPath('/auth/callback?code=x')).toBe('/');
+    expect(returnPath('/auth/desktop?port=5123&challenge=abc&state=s1')).toBe('/auth/desktop?port=5123&challenge=abc&state=s1');
   });
 });
 

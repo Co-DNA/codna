@@ -93,6 +93,8 @@ type Server struct {
 
 	// sso is the web sign-in through the identity provider; nil when off.
 	sso *SSOConfig
+	// desktopKey signs desktop sign-in codes; empty refuses them.
+	desktopKey []byte
 }
 
 type Config struct {
@@ -143,6 +145,9 @@ type Config struct {
 	// SSO turns on "Continue with SSO" for the web UI. Nil leaves only the
 	// password sign-in.
 	SSO *SSOConfig
+	// DesktopKey signs the one-minute codes a desktop app trades for a
+	// session (docs/adr/0069): CODNA_SESSION_SECRET.
+	DesktopKey []byte
 }
 
 // Instance is what this deployment says about itself.
@@ -191,7 +196,7 @@ func New(cfg Config) *Server {
 		people: cfg.People, suggest: cfg.Suggest, questions: cfg.Questions, comments: cfg.Comments, checks: cfg.Checks, gaps: cfg.Gaps, files: cfg.Files, dashboards: cfg.Dashboards, chat: cfg.Chat, speech: cfg.Speech, meaning: cfg.Meaning,
 		search: cfg.Search, log: log, secureCookies: cfg.SecureCookies, limits: cfg.Limits,
 		instance: cfg.Instance, status: cfg.Status, exporter: cfg.Exporter,
-		audit: cfg.Audit, breakglass: cfg.Breakglass, sso: cfg.SSO, live: cfg.Live,
+		audit: cfg.Audit, breakglass: cfg.Breakglass, sso: cfg.SSO, desktopKey: cfg.DesktopKey, live: cfg.Live,
 		usage: cfg.Usage, reads: cfg.Reads,
 	}
 }
@@ -233,6 +238,8 @@ func (s *Server) routes() []route {
 	return []route{
 		{"POST /api/auth/login", public, s.handleLogin},
 		{"POST /api/auth/logout", public, s.handleLogout},
+		// A desktop app's sign-in through the browser (docs/adr/0069).
+		{"POST /api/auth/desktop/token", public, s.handleDesktopToken},
 
 		{"GET /api/auth/me", authed, s.handleMe},
 		{"GET /api/instance", authed, s.handleInstance},
