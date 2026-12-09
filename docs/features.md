@@ -97,6 +97,7 @@ The last column says who has to do something before a feature works:
 | [Taking a reported page out of circulation](permissions.md#management) | Management can unshare or hold a page by what it knows about it, never by reading it, and every such act is recorded. | **Management** |
 | [Your knowledge leaves with you](export.md) | Each person downloads what they can read as a folder of markdown files that work without CoDNA. | **On** |
 | [Signing in through your own provider](adr/0012-mcp-oauth-resource-server.md) | People and their AI tools sign in through the company's identity provider, so leaving the company ends their access. | **Management** |
+| [Desktop apps sign in through the browser](adr/0069-a-desktop-app-signs-in-through-the-browser.md) | A desktop app opens the person's browser, where they sign in as usual (single sign-on included) and confirm once; the app gets a session of its own. | **On** |
 
 ## Running it
 

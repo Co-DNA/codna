@@ -646,7 +646,7 @@ func serve(ctx context.Context, args []string) error {
 			Costly:  costlyLimit,
 			Proxies: ratelimit.NewProxies(cfg.TrustedProxies),
 		},
-		SSO: sso,
+		SSO: sso, DesktopKey: []byte(cfg.SessionSecret),
 	})
 	mux.Handle("/api/", apiServer.Routes())
 	// Where other apps send to an incoming connection (docs/adr/0027).
@@ -667,6 +667,11 @@ func serve(ctx context.Context, args []string) error {
 			"client_id", cfg.OIDCWebClientID, "public_client", cfg.OIDCWebClientSecret == "",
 			"callback", strings.TrimRight(cfg.PublicURL, "/")+"/auth/callback")
 	}
+
+	// A desktop app's sign-in through the browser (docs/adr/0069): the page
+	// it opens, and the form on it.
+	mux.Handle("GET /auth/desktop", apiServer.DesktopRoutes())
+	mux.Handle("POST /auth/desktop", apiServer.DesktopRoutes())
 
 	// The MCP endpoint. Authentication is the SDK's bearer middleware wrapping
 	// the same verifier the REST API uses, so an agent gets precisely the

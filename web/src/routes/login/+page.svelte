@@ -65,7 +65,10 @@
     try {
       await session.login(email, password);
       remember('password');
-      await goto(back);
+      // A path the server answers, like /auth/desktop, is not a page of
+      // this app: load it rather than navigate inside the app.
+      if (back.startsWith('/auth/')) window.location.assign(back);
+      else await goto(back);
     } catch (err) {
       error = err instanceof ApiError ? err.message : 'Could not sign in.';
     } finally {
