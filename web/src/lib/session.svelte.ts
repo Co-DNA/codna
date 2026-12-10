@@ -18,6 +18,10 @@ class Session {
   /** Whether /version has answered, so a sign-in page can wait for it before
    *  choosing which way in to put first, rather than flicker between them. */
   versionKnown = $state(false);
+  /** Signed out by choice, on this visit: the sign-in page that follows does
+   *  not lead back to the page they left, which the next person to sign in
+   *  on this browser may have nothing to do with. */
+  left = false;
 
   async load() {
     this.loading = true;
@@ -46,6 +50,7 @@ class Session {
 
   async login(email: string, password: string) {
     const { user } = await api.login(email, password);
+    this.left = false;
     this.user = user;
   }
 
@@ -54,6 +59,7 @@ class Session {
     // What this person read lately stays theirs: not left behind for whoever
     // signs in next on this browser.
     recent.clear();
+    this.left = true;
     this.user = null;
     await goto('/login');
   }

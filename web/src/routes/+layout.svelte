@@ -60,6 +60,7 @@
   import MenuButton, { type MenuItem } from '$lib/Menu.svelte';
   import Palette from '$lib/Palette.svelte';
   import { pageTitle } from '$lib/title';
+  import { signInPath } from '$lib/returnTo';
   import { SPACE_INFO, SPACE_ORDER } from '$lib/spaces';
   import { checkMono } from '$lib/mono';
   import { chat } from '$lib/chat.svelte';
@@ -134,7 +135,9 @@
 
   $effect(() => {
     if (session.user === null && !session.loading && !isLogin) {
-      goto('/login', { replaceState: true });
+      // Someone who opened a link signed out comes back to it once signed in;
+      // someone who just signed out starts again from Home.
+      goto(session.left ? '/login' : signInPath(page.url), { replaceState: true });
     }
   });
 

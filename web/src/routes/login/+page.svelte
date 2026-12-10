@@ -6,6 +6,7 @@
   import Helix from '$lib/Helix.svelte';
   import Mark from '$lib/Mark.svelte';
   import { helix } from '$lib/helix';
+  import { returnPath, ssoPath } from '$lib/returnTo';
   import { session } from '$lib/session.svelte';
   import { ApiError } from '$lib/types';
 
@@ -26,6 +27,10 @@
   let busy = $state(false);
   // The moving helix could not be fetched: the still one stands in for it.
   let still = $state(false);
+
+  // Where the person was going when they were sent here: a link opened from
+  // Slack or an email ends at its page, whichever way they sign in.
+  const back = $derived(returnPath(page.url.searchParams.get('return')));
 
   const ssoError = $derived.by(() => {
     const code = page.url.searchParams.get('sso_error');
@@ -60,7 +65,7 @@
     try {
       await session.login(email, password);
       remember('password');
-      await goto('/');
+      await goto(back);
     } catch (err) {
       error = err instanceof ApiError ? err.message : 'Could not sign in.';
     } finally {
@@ -124,7 +129,7 @@
         </p>
         <!-- A plain link: the sign-in is a navigation to the provider and back,
              not a request this page makes. -->
-        <a class="btn btn-primary btn-lg btn-block sso" href="/auth/sso" onclick={() => remember('sso')}>
+        <a class="btn btn-primary btn-lg btn-block sso" href={ssoPath(back)} onclick={() => remember('sso')}>
           Continue with {session.org || 'single'} sign-in
         </a>
         <!-- The password form waits behind the divider: on a hosted CoDNA

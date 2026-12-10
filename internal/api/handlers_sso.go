@@ -94,9 +94,10 @@ func (s *Server) oauthConfig(endpoint oauth2.Endpoint) *oauth2.Config {
 }
 
 func (s *Server) handleSSOStart(w http.ResponseWriter, r *http.Request) {
+	back := localPath(r.URL.Query().Get("return"))
 	endpoint, err := s.auth.OIDCEndpoint(r.Context())
 	if err != nil {
-		s.ssoFail(w, r, "unavailable", err)
+		s.ssoFail(w, r, "unavailable", err, back)
 		return
 	}
 
@@ -104,7 +105,7 @@ func (s *Server) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 		State:    randomToken(),
 		Nonce:    randomToken(),
 		Verifier: oauth2.GenerateVerifier(),
-		Return:   localPath(r.URL.Query().Get("return")),
+		Return:   back,
 		Expires:  time.Now().Add(ssoFlowTTL),
 	}
 	http.SetCookie(w, &http.Cookie{
@@ -128,7 +129,7 @@ func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true, Secure: s.secureCookies, SameSite: http.SameSiteLaxMode,
 	})
 	if !ok {
-		s.ssoFail(w, r, "expired", errors.New("no valid sign-in cookie: expired, tampered with, or opened in another browser"))
+		s.ssoFail(w, r, "expired", errors.New("no valid sign-in cookie: expired, tampered with, or opened in another browser"), flow.Return)
 		return
 	}
 
@@ -138,48 +139,48 @@ func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 		if reason == "access_denied" {
 			code = "denied"
 		}
-		s.ssoFail(w, r, code, errors.New("the identity provider answered "+reason))
+		s.ssoFail(w, r, code, errors.New("the identity provider answered "+reason), flow.Return)
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(query.Get("state")), []byte(flow.State)) != 1 {
-		s.ssoFail(w, r, "expired", errors.New("state does not match this browser's sign-in"))
+		s.ssoFail(w, r, "expired", errors.New("state does not match this browser's sign-in"), flow.Return)
 		return
 	}
 
 	endpoint, err := s.auth.OIDCEndpoint(r.Context())
 	if err != nil {
-		s.ssoFail(w, r, "unavailable", err)
+		s.ssoFail(w, r, "unavailable", err, flow.Return)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), ssoExchange)
 	defer cancel()
 	token, err := s.oauthConfig(endpoint).Exchange(ctx, query.Get("code"), oauth2.VerifierOption(flow.Verifier))
 	if err != nil {
-		s.ssoFail(w, r, "failed", errors.New("redeem the authorization code: "+oauthErrorSummary(err)))
+		s.ssoFail(w, r, "failed", errors.New("redeem the authorization code: "+oauthErrorSummary(err)), flow.Return)
 		return
 	}
 	rawIDToken, _ := token.Extra("id_token").(string)
 	if rawIDToken == "" {
-		s.ssoFail(w, r, "failed", errors.New("the token response carried no id_token"))
+		s.ssoFail(w, r, "failed", errors.New("the token response carried no id_token"), flow.Return)
 		return
 	}
 
 	actor, err := s.auth.SignInWithIDToken(r.Context(), rawIDToken, s.sso.ClientID, flow.Nonce)
 	switch {
 	case errors.Is(err, auth.ErrNoAccount):
-		s.ssoFail(w, r, "no_account", err)
+		s.ssoFail(w, r, "no_account", err, flow.Return)
 		return
 	case errors.Is(err, auth.ErrInactive):
-		s.ssoFail(w, r, "inactive", err)
+		s.ssoFail(w, r, "inactive", err, flow.Return)
 		return
 	case err != nil:
-		s.ssoFail(w, r, "failed", err)
+		s.ssoFail(w, r, "failed", err, flow.Return)
 		return
 	}
 
 	session, expires, err := s.auth.CreateSession(r.Context(), actor.ID, r.UserAgent())
 	if err != nil {
-		s.ssoFail(w, r, "failed", err)
+		s.ssoFail(w, r, "failed", err, flow.Return)
 		return
 	}
 	s.setSessionCookie(w, session, expires)
@@ -190,10 +191,15 @@ func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 
 // ssoFail sends the browser back to the login page with a reason it can show.
 // The detail goes to the log only: it may name an email address or describe
-// the provider's configuration, neither of which belongs in a URL.
-func (s *Server) ssoFail(w http.ResponseWriter, r *http.Request, code string, err error) {
+// the provider's configuration, neither of which belongs in a URL. back is
+// where the person was going, so trying again still ends there.
+func (s *Server) ssoFail(w http.ResponseWriter, r *http.Request, code string, err error, back string) {
 	s.log.Warn("sign-in through the identity provider failed", "reason", code, "error", err)
-	http.Redirect(w, r, "/login?sso_error="+code, http.StatusFound)
+	target := "/login?sso_error=" + code
+	if back = localPath(back); back != "/" {
+		target += "&return=" + url.QueryEscape(back)
+	}
+	http.Redirect(w, r, target, http.StatusFound)
 }
 
 // oauthErrorSummary keeps a token-endpoint failure readable without echoing
@@ -220,6 +226,10 @@ func localPath(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
 		return "/"
+	}
+	// The fragment stays: a link to a heading comes back to that heading.
+	if fragment := u.EscapedFragment(); fragment != "" {
+		return u.RequestURI() + "#" + fragment
 	}
 	return u.RequestURI()
 }

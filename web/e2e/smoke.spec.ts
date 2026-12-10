@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures/test';
-import { createPerson, documentAction, OWNER, failOnConsoleErrors, openPasswordForm, signIn } from './helpers';
+import { createPerson, documentAction, OWNER, failOnConsoleErrors, openAccountMenu, openPasswordForm, signIn } from './helpers';
 
 test.describe('CoDNA UI', () => {
   test('signs in and shows the knowledge base', async ({ page }) => {
@@ -35,6 +35,41 @@ test.describe('CoDNA UI', () => {
 
     await expect(page.getByText(/Incorrect email or password/i)).toBeVisible();
     await expect(page).toHaveURL(/\/login$/);
+  });
+
+  test('a link opened signed out ends at its page after signing in', async ({ page }) => {
+    const assertClean = failOnConsoleErrors(page);
+
+    // As from Slack or an email: straight to a page, with nobody signed in.
+    await page.goto('/d/wiki:codna/overview');
+    await expect(page).toHaveURL(/\/login\?return=%2Fd%2Fwiki%3Acodna%2Foverview$/);
+
+    await openPasswordForm(page);
+    await page.getByLabel('Email').fill(OWNER.email);
+    await page.getByLabel('Password').fill(OWNER.password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+
+    await expect(page).toHaveURL(/\/d\/wiki:codna\/overview$/);
+    await expect(page.getByRole('heading', { name: /Overview/i })).toBeVisible();
+
+    // Signing out is not being turned away: the next sign-in starts at Home.
+    await (await openAccountMenu(page)).getByRole('menuitem', { name: 'Sign out' }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    assertClean();
+  });
+
+  test('the single sign-on link carries the page along', async ({ page }) => {
+    await page.route('**/version', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), sso: true } });
+    });
+    await page.goto('/browse?space=wiki&path=codna');
+    const sso = page.getByRole('link', { name: /^Continue with .*sign-in$/ });
+    await expect(sso).toHaveAttribute('href', '/auth/sso?return=%2Fbrowse%3Fspace%3Dwiki%26path%3Dcodna');
+
+    // Somewhere else is not a page to come back to.
+    await page.goto('/login?return=' + encodeURIComponent('//evil.test/x'));
+    await expect(sso).toHaveAttribute('href', '/auth/sso');
   });
 
   test('reads a document and follows an internal link', async ({ page }) => {

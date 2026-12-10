@@ -301,6 +301,40 @@ func TestSSOOnlyReturnsToThisSite(t *testing.T) {
 	}
 }
 
+// A link opened signed out -- from Slack, from an email -- ends at its page:
+// with its query and its heading, and still after a first try that failed.
+func TestSSOReturnsToTheWholeLink(t *testing.T) {
+	setupSSO(t, false)
+	if _, err := authSvc.CreatePerson(context.Background(), domain.Management(domain.AuthCLI, uuid.Nil), "hal@acme.test", "Hal", ""); err != nil {
+		t.Fatal(err)
+	}
+	idp.SignInAs(testidp.User{Subject: "hal-at-idp", Email: "hal@acme.test"})
+
+	for _, link := range []string{
+		"/d/wiki:handbook#leave",
+		"/browse?space=output&path=campaigns/daily",
+		"/d/output:campaigns/daily/2026-11-04?v=3#sent-out",
+	} {
+		if final := newBrowser(t).signIn("/auth/sso?return=" + url.QueryEscape(link)); final != link {
+			t.Errorf("return=%q led to %q", link, final)
+		}
+	}
+}
+
+func TestSSOThatFailsKeepsWhereThePersonWasGoing(t *testing.T) {
+	setupSSO(t, false)
+	idp.Refuse()
+	start := "/auth/sso?return=" + url.QueryEscape("/d/wiki:handbook#leave")
+	want := "/login?sso_error=denied&return=" + url.QueryEscape("/d/wiki:handbook#leave")
+	if final := newBrowser(t).signIn(start); final != want {
+		t.Fatalf("went to %q, want %q", final, want)
+	}
+	// Another site is not somewhere to go back to, failed or not.
+	if final := newBrowser(t).signIn("/auth/sso?return=" + url.QueryEscape("//evil.test/x")); final != "/login?sso_error=denied" {
+		t.Fatalf("went to %q", final)
+	}
+}
+
 func TestSSOIsOffWithoutAWebClient(t *testing.T) {
 	server := api.New(api.Config{Auth: auth.New(nil)})
 	if server.SSORoutes() != nil {

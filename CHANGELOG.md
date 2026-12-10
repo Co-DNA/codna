@@ -28,6 +28,9 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 - `./selfhost` runs the instance with what its `selfhost.env` says, whatever the shell has: a
   variable of the same name exported there, such as `PUBLIC_URL` or `TYPESENSE_API_KEY`, used to
   take the place of the instance's own.
+- A link opened while signed out, from a chat message or an email, ends at its page once the person
+  has signed in, with a password or through single sign-on; before, every sign-in ended at Home and
+  the link had to be opened again. A sign-in that fails keeps the page for the next try.
 
 ## 0.1.1 - 2026-12-06
 
