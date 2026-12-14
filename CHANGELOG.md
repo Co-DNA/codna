@@ -12,6 +12,11 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 
 ### Added
 
+- An AI tool connected over MCP, such as Claude Code, can start CoDNA sessions and wait for their
+  reports: `start_session`, `list_sessions`, `wait_sessions`, `read_report`, `send_to_session` and
+  `stop_session`. The person sees them in their chat under "Sessions from" the tool (ADR 0070).
+- `/fork` copies a chat conversation into a new one, to try another way from where it stood.
+- Automations can run when a chat session ends, on `session.ended`, with its report.
 - A desktop app can sign in through the browser, so accounts that use single sign-on work in it
   too: the app opens `/auth/desktop`, the person signs in as usual, and the app trades a one-time
   code for a session of its own (ADR 0069).

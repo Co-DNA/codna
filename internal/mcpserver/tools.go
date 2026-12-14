@@ -72,6 +72,7 @@ func (s *Server) registerTools() {
 		s.addShareConnection,
 		s.addConnectionUse,
 		s.addAskAgent,
+		s.addSessions,
 		s.addListModels,
 		s.addListGroups,
 		s.addRelatedDocuments,

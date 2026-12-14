@@ -5,8 +5,8 @@ conversations too, and sub-sessions change pages without asking by default. Amen
 [0050](0050-a-person-can-talk-to-codna-in-a-chat.md). Built in phases; **phases 1 to 3 are built**: answers run on
 the server, under a lease, and a window follows them again; a person keeps several open
 conversations, up to three answering at once; a conversation starts sub-sessions and goes on with
-their reports. Activity, the person's commands and notifications are built too (see below). Phase 4
-is not.
+their reports. Activity, the person's commands and notifications are built too (see below), and
+phase 4's sessions over MCP, `/fork` and the `session.ended` trigger.
 
 ## Context
 
@@ -85,6 +85,18 @@ sorts them by what needs the person.
    the model share one way of waiting. Notifications are the app's: the web app asks the browser,
    the desktop app the system, and each tells only of a change of state in a conversation the
    person is not looking at.
+
+8. **Reach (phase 4), as built.** The six tools are on `/mcp` for every AI tool a person connects,
+   so Claude Code can start CoDNA sessions and wait on them. They are sub-sessions of one open
+   conversation per person and tool, made when first needed and titled "Sessions from" the tool
+   (`origin` is `mcp:` and its OAuth client), so the person sees and answers them in their chat and
+   in Activity; a tool sees only its own. `wait_sessions` holds its request at most 50 seconds and
+   says what still works, as a client and the proxies between keep a request about a minute. Such
+   a conversation keeps six open: a seventh closes the oldest that ended, seen first. CoDNA's own
+   chat is not offered these tools over MCP, having its own. `/fork` copies a conversation into a
+   new one up to its last whole turn (`origin` `fork:` and its id). A sub-session that ends
+   appends `session.ended` to the outbox with its report; only its owner's automations without a
+   scope hear it. Not built: saved briefs offered after `/spawn`, and reopening a stopped session.
 
 ## Consequences
 

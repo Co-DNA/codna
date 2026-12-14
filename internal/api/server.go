@@ -483,6 +483,7 @@ func (s *Server) routes() []route {
 		{"POST /api/chat/conversations/{id}/stop", content, s.handleChatStop},
 		{"POST /api/chat/conversations/{id}/seen", content, s.handleChatSeen},
 		{"POST /api/chat/conversations/{id}/sessions", content, s.handleChatStartSub},
+		{"POST /api/chat/conversations/{id}/fork", content, s.handleChatFork},
 		{"POST /api/chat/conversations/{id}/close", content, s.handleChatClose},
 		// One of the person's answers read aloud (adr/0054).
 		{"GET /api/chat/messages/{id}/speech", content, s.handleAnswerSpeech},

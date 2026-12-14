@@ -2,7 +2,7 @@
 
 # MCP tools
 
-What an agent connected to CoDNA is offered: 65 tools, each as `tools/list` describes it to the
+What an agent connected to CoDNA is offered: 71 tools, each as `tools/list` describes it to the
 model. How an agent connects, and what it is told when it does, are in [MCP server](../mcp.md).
 Every tool acts as the person the agent signed in as, and sees only what they can.
 
@@ -529,7 +529,7 @@ Inputs:
 - `name` (string, required): Short name, shown to the owner in their list of automations.
 - `description` (string): What this does and why, in a sentence, for whoever reads it in six months.
 - `script` (string, required): The JavaScript. One default-exported synchronous function. A wiki page's doc.check is { state: checked|expired|outdated|unchecked, checked, outdated }; codna.find takes check; actions.markOutdated(reason) marks a wiki page wrong, and a script never marks one checked.
-- `triggers` (string): Comma-separated event types for an event automation, for example document.created,document.updated. question.put and question.reminder run it on a question its owner may see (asked, or put to them) with event.question { id, url, text, answers, who, waiting_on: \[{ email, name }\], due, status }: post its notice to Teams or Slack with actions.post. document.checked: a wiki page's check changed, with event.check { state, was, mark }. document.feedback: an AI tool's verdict on a page, event.feedback { verdict, note, tool }. gap.reported: what an AI tool could not find, event.gap { topic, folder }, and codna.gaps({ pathPrefix }) lists them.
+- `triggers` (string): Comma-separated event types for an event automation, for example document.created,document.updated. question.put and question.reminder run it on a question its owner may see (asked, or put to them) with event.question { id, url, text, answers, who, waiting_on: \[{ email, name }\], due, status }: post its notice to Teams or Slack with actions.post. document.checked: a wiki page's check changed, with event.check { state, was, mark }. document.feedback: an AI tool's verdict on a page, event.feedback { verdict, note, tool }. gap.reported: what an AI tool could not find, event.gap { topic, folder }, and codna.gaps({ pathPrefix }) lists them. session.ended: one of its owner's chat sub-sessions, or a session an AI tool started, ended, with event.session { name, title, state, answer, pages, changed, costMicros }.
 - `schedule` (string): Five-field cron for a scheduled automation, for example '0 9 \* \* 1'. Give this or triggers, not both.
 - `timezone` (string): IANA timezone for the schedule, for example Asia/Tbilisi. Defaults to UTC.
 - `scope_space` (string): Only fire for documents in this space.
@@ -756,6 +756,84 @@ Inputs:
 - `exchange` (string): To answer a question the agent asked back, the exchange its last answer gave; leave it out to ask afresh
 
 Answers with `agent`, `slug`, `answer`, `exchange`, `pages`, `model`, `stopped`.
+
+## start_session
+
+**Start a CoDNA session.** Changes things, and may overwrite or remove them.
+
+Start a CoDNA session: CoDNA works on a brief by itself, on its own model and at the person's cost, while you go on, and leaves a report when it ends. Use it to hand CoDNA a piece of work over its pages (check these pages against the policy, update the runbook from this incident), several side by side, then wait_sessions for the reports. It reads what this person can read and, in write mode, changes pages as them; each change is in the page's history. The person sees it in their CoDNA chat and answers there anything it waits on.
+
+Inputs:
+
+- `brief` (string, required): The task, written for someone starting cold: what to do, which pages, what to report back. The session does not see this conversation.
+- `name` (string): A short name such as pricing-audit, to point at it later; one is made from the brief
+- `pages` (list of strings): Addresses of pages it should start from
+- `mode` (string): What it may change without asking: write (pages, as the person; sharing, deleting and sending outside still wait for them; the default), ask (every change waits for the person), suggest (suggestions and comments only), read (nothing)
+- `model` (string): The model it uses, as list_models names them; the person's chat model when left out
+- `cap_cents` (integer): The most it may spend, in US cents; 100 when left out
+
+Answers with `name`, `title`, `mode`, `state`, `reason`, `asking`, `report`.
+
+## list_sessions
+
+**List CoDNA sessions.** Reads only.
+
+List the CoDNA sessions you started that are still open, and where each stands: working, waiting on the person, done, failed or stopped.
+
+No inputs.
+
+Answers with `sessions`.
+
+## wait_sessions
+
+**Wait for CoDNA sessions.** Reads only.
+
+Wait for CoDNA sessions you started to end, then read their reports: what each found and did, the pages it read and changed, and what it cost. It waits up to 50 seconds; what is still working is named, and you call it again to wait longer. A session waiting on the person has not ended: tell them to answer it in CoDNA.
+
+Inputs:
+
+- `names` (list of strings): The sessions to wait for; all that are open when left out
+- `any` (true or false): Answer as soon as one of them has ended
+- `seconds` (integer): How long to wait at most, up to 50; call again to wait longer
+
+Answers with `sessions`.
+
+## read_report
+
+**Read a CoDNA session's report.** Reads only.
+
+Read the report a CoDNA session you started left when it ended: its last answer, the pages it read and changed, and what it cost; or where it stands, if it has not ended.
+
+Inputs:
+
+- `name` (string, required): The session's name, as start_session or list_sessions gave it
+
+Answers with `name`, `title`, `mode`, `state`, `reason`, `asking`, `report`.
+
+## send_to_session
+
+**Write to a CoDNA session.** Changes things, and may overwrite or remove them.
+
+Write to a CoDNA session you started, as a new message to it: more to do, or an answer to what it asked. It works on it at once, and ends again with a new report.
+
+Inputs:
+
+- `name` (string, required): The session's name
+- `text` (string, required): The message: more to do, or an answer to what it asked
+
+Answers with `name`, `title`, `mode`, `state`, `reason`, `asking`, `report`.
+
+## stop_session
+
+**Stop a CoDNA session.** Adds things, and removes nothing.
+
+Stop a CoDNA session you started that is working, or all of them. What it changed stays changed; its report says how far it got.
+
+Inputs:
+
+- `name` (string): The session's name; every session that works when left out
+
+Answers with `sessions`.
 
 ## list_models
 

@@ -341,7 +341,7 @@ func (s *Service) spawn(ctx context.Context, actor domain.Actor, row sqlcgen.Cha
 		if err != nil {
 			return err
 		}
-		if len(subs) >= MaxSubSessions {
+		if open := slices.DeleteFunc(slices.Clone(subs), func(c sqlcgen.ChatConversation) bool { return c.ClosedAt != nil }); len(open) >= MaxSubSessions {
 			refused = fmt.Sprintf("Not started: a conversation starts at most %d sub-sessions.", MaxSubSessions)
 			return nil
 		}
@@ -411,10 +411,10 @@ func over(state string) bool {
 }
 
 // report keeps what a sub-session that ends in state leaves for its parent.
-func (s *Service) report(ctx context.Context, conv uuid.UUID, state, reason string) error {
+func (s *Service) report(ctx context.Context, conv uuid.UUID, state, reason string) (Report, error) {
 	msgs, err := s.messages(ctx, conv)
 	if err != nil {
-		return err
+		return Report{}, err
 	}
 	r := Report{State: state, Reason: reason, Answer: lastText(plain(msgs))}
 	if runes := []rune(r.Answer); len(runes) > reportChars {
@@ -440,10 +440,58 @@ func (s *Service) report(ctx context.Context, conv uuid.UUID, state, reason stri
 		}
 	}
 	if r.CostMicros, err = s.store.ChatSpentIn(ctx, &conv); err != nil {
-		return err
+		return r, err
 	}
 	raw, _ := json.Marshal(r)
-	return s.store.SetChatReport(ctx, sqlcgen.SetChatReportParams{ID: conv, Report: raw})
+	return r, s.store.SetChatReport(ctx, sqlcgen.SetChatReportParams{ID: conv, Report: raw})
+}
+
+// EventSessionEnded is the outbox event a sub-session that ends appends
+// (docs/adr/0070, phase 4): its person's automations hear it, with its
+// report, and may act on what it found.
+const EventSessionEnded = "session.ended"
+
+// tellEnded tells the person's automations a sub-session ended, with its
+// report.
+func (s *Service) tellEnded(ctx context.Context, actor domain.Actor, conv uuid.UUID, r Report) {
+	row, err := s.store.GetChatConversation(ctx, sqlcgen.GetChatConversationParams{ID: conv, OwnerID: actor.ID})
+	if err != nil {
+		return
+	}
+	session := map[string]any{
+		"id": row.ID.String(), "name": row.Name, "title": row.Title, "mode": row.Mode,
+		"state": r.State, "reason": r.Reason, "answer": r.Answer, "changed": nonNil(r.Changed), "costMicros": r.CostMicros,
+	}
+	var pages []map[string]any
+	for _, p := range r.Pages {
+		pages = append(pages, map[string]any{"address": p.Address, "title": p.Title})
+	}
+	session["pages"] = nonNil(pages)
+	if row.ParentID != nil {
+		if parent, err := s.store.GetChatConversation(ctx, sqlcgen.GetChatConversationParams{ID: *row.ParentID, OwnerID: actor.ID}); err == nil {
+			session["conversation"] = parent.Title
+			if strings.HasPrefix(parent.Origin, "mcp:") {
+				session["from"] = strings.TrimPrefix(parent.Title, "Sessions from ")
+			}
+		}
+	}
+	payload, err := json.Marshal(map[string]any{"session": session})
+	if err != nil {
+		return
+	}
+	owner := actor.ID
+	if _, err := s.store.AppendEvent(ctx, sqlcgen.AppendEventParams{
+		ID: domain.NewID(), EventType: EventSessionEnded, SubjectType: "chat_session", SubjectID: &row.ID, ActorID: &owner, Payload: payload,
+	}); err != nil {
+		s.log.Error("could not tell automations a session ended", "conversation", conv, "error", err)
+	}
+}
+
+func nonNil[T any](v []T) []T {
+	if v == nil {
+		return []T{}
+	}
+	return v
 }
 
 // reportText is a sub-session's report as its parent's model reads it.
@@ -752,6 +800,8 @@ type Start struct {
 	Model string `json:"model"`
 	// CapCents is what it may spend, in cents; the default is a dollar.
 	CapCents *int64 `json:"cap_cents,omitempty"`
+	// Pages are addresses it starts from.
+	Pages []string `json:"pages,omitempty"`
 }
 
 // StartSub starts a sub-session of one of the person's open conversations.
@@ -769,7 +819,10 @@ func (s *Service) StartSub(ctx context.Context, actor domain.Actor, parent uuid.
 	if row.ClosedAt != nil {
 		return Sub{}, domain.Invalid("that conversation is closed")
 	}
-	input, err := json.Marshal(map[string]any{"brief": in.Brief, "name": in.Name, "mode": in.Mode, "cap_cents": in.CapCents})
+	if err := s.roomIn(ctx, row); err != nil {
+		return Sub{}, err
+	}
+	input, err := json.Marshal(map[string]any{"brief": in.Brief, "name": in.Name, "mode": in.Mode, "cap_cents": in.CapCents, "pages": in.Pages})
 	if err != nil {
 		return Sub{}, err
 	}

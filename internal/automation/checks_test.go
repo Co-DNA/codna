@@ -2,10 +2,12 @@ package automation_test
 
 import (
 	"encoding/json"
+	"github.com/Co-DNA/codna/internal/chat"
 	"io"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Co-DNA/codna/internal/automation"
 	"github.com/Co-DNA/codna/internal/check"
@@ -177,5 +179,36 @@ func TestScriptsHearOfGaps(t *testing.T) {
 	}
 	if n := len(runsFor(t, erin, notHers)); n != 0 {
 		t.Fatalf("an owner who cannot read the folder heard of its gap %d times", n)
+	}
+}
+
+// A chat session that ended reaches its owner's automations with its
+// report (docs/adr/0070), and nobody else's.
+func TestScriptsHearASessionEnd(t *testing.T) {
+	reset(t)
+	dana := newActor(t, "dana")
+	erin := newActor(t, "erin")
+	script := `export default function ({ event, actions }) {
+		actions.log(event.session.name + ' ' + event.session.state + ': ' + event.session.answer + ' (' + event.session.changed.length + ' changed)')
+	}`
+	mine := register(t, dana, automation.Input{Triggers: []string{chat.EventSessionEnded}, Script: script})
+	scoped := register(t, dana, automation.Input{Name: "scoped", Triggers: []string{chat.EventSessionEnded}, Script: script, Scope: automation.Scope{Space: "wiki"}})
+	notHers := register(t, erin, automation.Input{Name: "erin's", Triggers: []string{chat.EventSessionEnded}, Script: script})
+
+	payload := []byte(`{"session":{"name":"check-a","state":"done","answer":"Page A is current.","changed":["wiki:a"],"pages":[]}}`)
+	id := domain.NewID()
+	ev := outbox.Event{ID: id, Type: chat.EventSessionEnded, SubjectType: "chat_session", ActorID: &dana.ID, Payload: payload, CreatedAt: time.Now()}
+	if err := consumer().Handle(ctx(), ev); err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	runs := runsFor(t, dana, mine)
+	if len(runs) != 1 || !strings.Contains(runs[0].Logs, "check-a done: Page A is current. (1 changed)") {
+		t.Fatalf("runs = %+v", runs)
+	}
+	if n := len(runsFor(t, dana, scoped)); n != 0 {
+		t.Fatalf("an automation scoped to a space ran %d times", n)
+	}
+	if n := len(runsFor(t, erin, notHers)); n != 0 {
+		t.Fatalf("someone else's automation heard of Dana's session %d times", n)
 	}
 }

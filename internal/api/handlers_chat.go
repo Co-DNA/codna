@@ -287,6 +287,26 @@ func (s *Server) handleChatStartSub(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"sub": sub})
 }
 
+// handleChatFork copies one of the person's conversations into a new open
+// one, from its last whole turn (/fork, adr/0070).
+func (s *Server) handleChatFork(w http.ResponseWriter, r *http.Request) {
+	if s.chat == nil {
+		s.fail(w, r, domain.ErrNotFound)
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, domain.DeniedRead("conversation"))
+		return
+	}
+	conv, err := s.chat.Fork(r.Context(), ActorFrom(r.Context()), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"conversation": conv})
+}
+
 // handleChatSeen marks one of the person's conversations as looked at: a
 // failed or stopped answer is no longer new.
 func (s *Server) handleChatSeen(w http.ResponseWriter, r *http.Request) {

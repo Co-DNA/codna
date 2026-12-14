@@ -14,7 +14,7 @@ describe('chat commands', () => {
 
   it('offers what fits where the chat is', () => {
     expect(commandsFor('', none).map((c) => c.name)).toEqual(['new', 'sessions']);
-    expect(commandsFor('', busy).map((c) => c.name)).toEqual(['new', 'spawn', 'sessions', 'open', 'send', 'wait', 'report', 'stop']);
+    expect(commandsFor('', busy).map((c) => c.name)).toEqual(['new', 'spawn', 'fork', 'sessions', 'open', 'send', 'wait', 'report', 'stop']);
     // Starts-with first, then holds.
     expect(commandsFor('s', busy).map((c) => c.name)).toEqual(['spawn', 'sessions', 'send', 'stop']);
     expect(commandsFor('po', busy).map((c) => c.name)).toEqual(['report']);

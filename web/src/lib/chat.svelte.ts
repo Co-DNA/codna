@@ -666,6 +666,20 @@ class ChatStore {
       case 'sessions':
         this.activityOpen = true;
         return true;
+      case 'fork': {
+        const id = this.current;
+        if (!id) {
+          say('There is nothing to fork yet: send a message first.');
+          return true;
+        }
+        api.chatFork(id)
+          .then(({ conversation }) => {
+            this.choose(conversation.id);
+            return this.load();
+          })
+          .catch((err) => say(err instanceof Error ? err.message : String(err)));
+        return true;
+      }
       case 'open': {
         const all = [...subs, ...this.conversations.map((o) => ({ ...o, name: '' }))];
         const found = findByName(all, cmd.rest);

@@ -3,6 +3,7 @@ package chat_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -397,5 +398,123 @@ func TestActivityListsWhatWaitsAndAPersonStartsASubSession(t *testing.T) {
 	}
 	if _, err := h.chat.StartSub(ctx(), h.ana, parent, chat.Start{Brief: "  "}); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("an empty brief: %v", err)
+	}
+}
+
+func TestAnAIToolStartsSessionsAndWaitsForTheirReports(t *testing.T) {
+	h := setup(t)
+	if err := h.chat.SetDefaultBudget(ctx(), mgmt, 500); err != nil {
+		t.Fatal(err)
+	}
+	h.prov.pick = func(sent string) []string {
+		if strings.Contains(sent, "sub-session called check-a") {
+			return says("Page A is current.")
+		}
+		return says("Page B is out of date.")
+	}
+	sub, err := h.chat.RemoteStart(ctx(), h.ana, "client-1", "Claude Code", chat.Start{Brief: "Check page A.", Name: "check-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sub.Name != "check-a" || sub.Mode != chat.ModeWrite {
+		t.Fatalf("started: %+v", sub)
+	}
+	if _, err := h.chat.RemoteStart(ctx(), h.ana, "client-1", "Claude Code", chat.Start{Brief: "Check page B.", Name: "check-b", Mode: chat.ModeRead}); err != nil {
+		t.Fatal(err)
+	}
+	ended, still, err := h.chat.RemoteWait(ctx(), h.ana, "client-1", nil, false, 20*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ended) != 2 || len(still) != 0 {
+		t.Fatalf("ended %d, still %d", len(ended), len(still))
+	}
+	if r := h.chat.ReportOf(ended[0]); !strings.Contains(r, "Page A is current.") {
+		t.Fatalf("report: %s", r)
+	}
+
+	// The person sees them in their chat, under one conversation for the tool.
+	s, err := h.chat.State(ctx(), h.ana)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Open) != 1 || s.Open[0].Title != "Sessions from Claude Code" || len(s.Open[0].Subs) != 2 {
+		t.Fatalf("the person's chat: %+v", s.Open)
+	}
+
+	// Another tool has sessions of its own; another person sees none of these.
+	if all, _ := h.chat.RemoteSessions(ctx(), h.ana, "client-2"); len(all) != 0 {
+		t.Fatalf("another tool sees %d", len(all))
+	}
+	if all, _ := h.chat.RemoteSessions(ctx(), person(t, "ben"), "client-1"); len(all) != 0 {
+		t.Fatalf("Ben sees %d", len(all))
+	}
+	if _, err := h.chat.RemoteNamed(ctx(), h.ana, "client-1", "nope"); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("an unknown name: %v", err)
+	}
+
+	// More than a conversation's sub-sessions: the oldest seen are closed to make room.
+	for i := range chat.MaxSubSessions {
+		if _, err := h.chat.RemoteStart(ctx(), h.ana, "client-1", "Claude Code", chat.Start{Brief: fmt.Sprintf("Check page %d.", i)}); err != nil {
+			t.Fatalf("start %d: %v", i, err)
+		}
+		if _, _, err := h.chat.RemoteWait(ctx(), h.ana, "client-1", nil, false, 20*time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if all, _ := h.chat.RemoteSessions(ctx(), h.ana, "client-1"); len(all) != chat.MaxSubSessions {
+		t.Fatalf("%d open", len(all))
+	}
+}
+
+func TestForkCopiesAConversationUpToItsLastWholeTurn(t *testing.T) {
+	h := setup(t)
+	if err := h.chat.SetDefaultBudget(ctx(), mgmt, 500); err != nil {
+		t.Fatal(err)
+	}
+	h.prov.pick = func(sent string) []string {
+		if strings.Contains(sent, "make a page") {
+			if id, _ := lastResult(sent); id == "" {
+				return callsTool("x1", "create_document", `{"title":"Notes","space":"output"}`, 100)
+			}
+		}
+		return says("Leave is 24 days.")
+	}
+	var ev events
+	if err := h.chat.Send(ctx(), h.ana, "How much leave do I get?", "", nil, ev.emit); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.chat.Send(ctx(), h.ana, "Now make a page of it.", "", nil, ev.emit); err != nil {
+		t.Fatal(err)
+	}
+	s, err := h.chat.State(ctx(), h.ana)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := s.Open[0]
+	if src.State != chat.StateWaiting {
+		t.Fatalf("the conversation is %s", src.State)
+	}
+	fork, err := h.chat.Fork(ctx(), h.ana, src.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fork.ID == src.ID || !strings.HasSuffix(fork.Title, "(fork)") || fork.State != chat.StateIdle {
+		t.Fatalf("the fork: %+v", fork)
+	}
+	// The first question and its answer; not the turn that waits.
+	if len(fork.Items) != 2 || !strings.Contains(fork.Items[1].Text, "24 days") {
+		t.Fatalf("the fork holds %d items: %+v", len(fork.Items), fork.Items)
+	}
+	// The original still waits; both are open.
+	if s, _ = h.chat.State(ctx(), h.ana); len(s.Open) != 2 {
+		t.Fatalf("%d open", len(s.Open))
+	}
+	// It goes on by itself.
+	if err := h.chat.SendTo(ctx(), h.ana, chat.Into{Conversation: fork.ID}, "And sick days?", "", nil, ev.emit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.chat.Fork(ctx(), person(t, "ben"), src.ID); err == nil {
+		t.Fatal("Ben forked Ana's conversation")
 	}
 }

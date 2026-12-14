@@ -321,8 +321,11 @@ func (s *Service) launch(actor domain.Actor, conv uuid.UUID, sub bool, base int3
 		fctx, fcancel := context.WithTimeout(context.Background(), 5*time.Second)
 		if sub && over(state) {
 			// Its report is kept before it is seen to end.
-			if err := s.report(fctx, conv, state, reason); err != nil {
+			r, err := s.report(fctx, conv, state, reason)
+			if err != nil {
 				s.log.Error("could not keep a sub-session's report", "conversation", conv, "error", err)
+			} else {
+				s.tellEnded(fctx, actor, conv, r)
 			}
 		}
 		if err := s.store.FinishChatRun(fctx, sqlcgen.FinishChatRunParams{ID: conv, Holder: s.answers.holder, State: state, Reason: reason}); err != nil {

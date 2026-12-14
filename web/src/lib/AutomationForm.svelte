@@ -386,6 +386,9 @@ context object:
              { verdict: helped|fell_short, note, tool, version }; no person
   event.gap  on gap.reported, what an AI tool could not find, in a folder the
              owner reads: { id, topic, folder, reports, people, tools }; no doc
+  event.session  on session.ended, one of the owner's chat sub-sessions, or a
+             session an AI tool started, ended: { name, title, state, answer,
+             pages, changed, costMicros, conversation, from }; no doc
   state      what earlier runs kept (also given to inputs): change it with
              actions.remember(key, value), null forgetting, and
              actions.add(key, number), which counts even when runs overlap

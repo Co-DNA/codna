@@ -14,6 +14,9 @@ var costlyTools = map[string]bool{
 	"ingest_text":    true,
 	"ask_agent":      true,
 	"run_automation": true,
+	// docs/adr/0070: a session runs on a model.
+	"start_session":   true,
+	"send_to_session": true,
 }
 
 // limitCostly holds a caller to the costly limit on the tools that upload

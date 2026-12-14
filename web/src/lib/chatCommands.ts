@@ -23,6 +23,7 @@ export interface CommandSituation {
 const ALL: (ChatCommand & { when?: (s: CommandSituation) => boolean })[] = [
   { name: 'new', args: 'message', what: 'Start a new conversation, the one shown stays open' },
   { name: 'spawn', args: '[--mode write|ask|suggest|read] brief', what: 'Start a sub-session that works by itself', when: (s) => s.inConversation },
+  { name: 'fork', what: 'Copy this conversation into a new one, to try another way from here', when: (s) => s.inConversation },
   { name: 'sessions', what: 'Show Activity: every conversation and where it stands' },
   { name: 'open', args: 'name', what: 'Show a sub-session or conversation', when: (s) => s.inConversation },
   { name: 'send', args: 'name message', what: 'Write to a sub-session without leaving this one', when: (s) => s.hasSubs },

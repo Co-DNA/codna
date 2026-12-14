@@ -47,6 +47,7 @@
             onclick={() => chat.choose(s.id)}>
             <span class="dot {st?.tone ?? ''}" aria-hidden="true"></span>
             <span class="name">{s.name}</span>
+            {#if s.report}<span class="cost">{cost(s.report.cost_micros)}</span>{/if}
             {#if st}<span class="sr-only">, {st.word}</span>{/if}
           </button></li>
         {/each}
@@ -85,4 +86,5 @@
   .dot.failed { background: var(--danger); }
   .dot.done { background: var(--text-muted); }
   .report { margin: 0; }
+  .cost { color: var(--text-faint); font-size: 0.85em; font-variant-numeric: tabular-nums; }
 </style>

@@ -421,6 +421,12 @@
       "questions"
     ]
   },
+  "list_sessions": {
+    "input": [],
+    "output": [
+      "sessions"
+    ]
+  },
   "list_suggestions": {
     "input": [
       "document",
@@ -581,6 +587,20 @@
       "truncated"
     ]
   },
+  "read_report": {
+    "input": [
+      "name"
+    ],
+    "output": [
+      "asking",
+      "mode",
+      "name",
+      "reason",
+      "report",
+      "state",
+      "title"
+    ]
+  },
   "recent_access": {
     "input": [
       "days"
@@ -685,6 +705,21 @@
       "status"
     ]
   },
+  "send_to_session": {
+    "input": [
+      "name",
+      "text"
+    ],
+    "output": [
+      "asking",
+      "mode",
+      "name",
+      "reason",
+      "report",
+      "state",
+      "title"
+    ]
+  },
   "set_automation_enabled": {
     "input": [
       "automation",
@@ -754,6 +789,33 @@
       "folders",
       "person",
       "truncated"
+    ]
+  },
+  "start_session": {
+    "input": [
+      "brief",
+      "cap_cents",
+      "mode",
+      "model",
+      "name",
+      "pages"
+    ],
+    "output": [
+      "asking",
+      "mode",
+      "name",
+      "reason",
+      "report",
+      "state",
+      "title"
+    ]
+  },
+  "stop_session": {
+    "input": [
+      "name"
+    ],
+    "output": [
+      "sessions"
     ]
   },
   "suggest_edit": {
@@ -869,6 +931,16 @@
     "output": [
       "message",
       "ok"
+    ]
+  },
+  "wait_sessions": {
+    "input": [
+      "any",
+      "names",
+      "seconds"
+    ],
+    "output": [
+      "sessions"
     ]
   },
   "whoami": {

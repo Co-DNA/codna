@@ -188,7 +188,7 @@ func New(cfg Config) *Server {
 	})
 	// logCalls outermost, so what forAgents refuses is logged and counted;
 	// withSkills outside forAgents, so an agent is told its skills too.
-	s.mcp.AddReceivingMiddleware(s.logCalls, s.withSkills, s.withSkillResources, s.forAgents, s.limitCostly, s.withTool)
+	s.mcp.AddReceivingMiddleware(s.logCalls, s.withSkills, s.withSkillResources, s.forAgents, s.notForChat, s.limitCostly, s.withTool)
 	s.registerTools()
 	return s
 }

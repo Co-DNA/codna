@@ -199,12 +199,27 @@ Typed at the start of a message, `/` lists the commands:
 |---|---|
 | `/new message` | Opens a new conversation, the one shown staying open |
 | `/spawn [--mode write\|ask\|suggest\|read] brief` | Starts a sub-session at once; the conversation stays free |
+| `/fork` | Copies this conversation into a new one, up to its last whole turn, to try another way from there |
 | `/sessions` | Opens Activity |
 | `/open name` | Shows a sub-session or conversation |
 | `/send name message` | Writes to a sub-session without leaving this conversation |
 | `/wait [name … \| all]` | Asks the conversation to wait for its sub-sessions and go on with their reports |
 | `/report name` | Asks the conversation to read a sub-session's report |
 | `/stop [name \| all]` | Stops this answer, a sub-session, or all of them |
+
+### Sessions from your AI tools
+
+An AI tool connected over MCP, such as Claude Code, can hand CoDNA a piece of work the same way a
+conversation does: `start_session` with a brief, `wait_sessions` for the report (up to 50 seconds a
+call; call again to wait longer), and `list_sessions`, `read_report`, `send_to_session` and
+`stop_session`. Each session works as its person, in the mode the tool chose (write by default), on
+the person's budget, and appears in their chat under **Sessions from** the tool, with Activity
+showing what it waits on. The person answers there; the tool reads that it waits. A tool keeps six
+sessions open; starting a seventh closes the oldest that ended. CoDNA's own chat is not offered these
+tools over MCP: it has its own ([reference](reference/tools.md#start_session)).
+
+An automation on `session.ended` hears when one of its owner's sessions, a sub-session or one an AI
+tool started, ends, with its report as `event.session` ([automations.md](automations.md)).
 
 ## Memory
 
@@ -382,6 +397,7 @@ console sets both on the instance's Models tab.
 | `POST /api/chat/conversations/{id}/stop` | Stops the answer running in it |
 | `POST /api/chat/conversations/{id}/seen` | Marks it looked at: a failed or stopped answer, or a finished sub-session, is no longer new |
 | `POST /api/chat/conversations/{id}/sessions` | `{"brief", "name", "mode", "model", "cap_cents"}`: starts a sub-session of it at once, as `/spawn` does; answers `{"sub"}` |
+| `POST /api/chat/conversations/{id}/fork` | copies it into a new open conversation up to its last whole turn, as `/fork` does; answers `{"conversation"}` |
 | `POST /api/chat/conversations/{id}/close` | Closes it; it stays to read with the closed ones |
 | `GET /api/chat/messages/{id}/speech` | How one of the person's answers reads aloud: `{"pieces", "characters", "language"}` ([Speech](speech.md)) |
 | `GET /api/chat/messages/{id}/speech/{n}` | Piece `n` of it, from 0, as audio |

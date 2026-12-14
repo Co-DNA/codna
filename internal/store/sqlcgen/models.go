@@ -596,6 +596,7 @@ type ChatConversation struct {
 	CapMicros     int64
 	Report        []byte
 	SpawnOk       bool
+	Origin        string
 }
 
 type ChatGroup struct {

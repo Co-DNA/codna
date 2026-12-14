@@ -498,6 +498,8 @@ export const api = {
   chatStartSub: (id: string, body: { brief: string; name?: string; mode?: string; model?: string }) =>
     request<{ sub: ChatSub }>(`/chat/conversations/${encodeURIComponent(id)}/sessions`, { method: 'POST', body: json(body) }),
   /** Closes one of the person's open conversations; it stays to read (adr/0070). */
+  chatFork: (id: string) =>
+    request<{ conversation: ChatConversation }>(`/chat/conversations/${encodeURIComponent(id)}/fork`, { method: 'POST' }),
   chatClose: (id: string) => request<void>(`/chat/conversations/${encodeURIComponent(id)}/close`, { method: 'POST' }),
   /** The person's own answer, from these pages: once, and for good. */
   answerQuestion: (id: string, body: { answer: string; comment?: string; draft?: string }) =>

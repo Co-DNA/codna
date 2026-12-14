@@ -84,6 +84,9 @@ var TriggerEvents = []string{
 	// docs/adr/0055: what a page keeps changed, such as a dashboard's
 	// request after a click.
 	"state.changed",
+	// docs/adr/0070: one of its owner's chat sub-sessions ended, or a
+	// session an AI tool started; the run hears its report.
+	"session.ended",
 }
 
 // Scope is the cheap pre-filter applied in SQL before a sandbox is started.

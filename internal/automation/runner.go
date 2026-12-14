@@ -167,6 +167,9 @@ type Trigger struct {
 	// Gap is what an AI tool could not find, for a gap.reported run
 	// (docs/adr/0058), as the owner sees it. There is no subject page.
 	Gap json.RawMessage
+	// Session is a chat session that ended (docs/adr/0070): its name,
+	// state and report, for a session.ended run.
+	Session json.RawMessage
 	// Feedback is an AI tool's verdict on the page, for a document.feedback
 	// run (docs/adr/0057): verdict, note, tool, version, and agent for an
 	// agent account. The page is Document.
@@ -2127,6 +2130,12 @@ func buildContext(t Trigger, answers map[string]connection.Answer) ([]byte, erro
 		var g any
 		if json.Unmarshal(t.Gap, &g) == nil {
 			ctx["event"].(map[string]any)["gap"] = g
+		}
+	}
+	if len(t.Session) > 0 {
+		var v any
+		if json.Unmarshal(t.Session, &v) == nil {
+			ctx["event"].(map[string]any)["session"] = v
 		}
 	}
 	if len(t.Feedback) > 0 {

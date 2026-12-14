@@ -3,6 +3,7 @@ package automation_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/Co-DNA/codna/internal/chat"
 	"io"
 	"log/slog"
 	"sort"
@@ -637,6 +638,7 @@ func TestEveryAcceptedTriggerIsOneSomethingEmits(t *testing.T) {
 		check.EventChecked:          true,
 		reads.EventFeedback:         true,
 		gap.EventReported:           true,
+		chat.EventSessionEnded:      true,
 	}
 	for _, trigger := range automation.TriggerEvents {
 		if !emitted[trigger] {

@@ -72,6 +72,9 @@ func (c *Consumer) Handle(ctx context.Context, ev outbox.Event) error {
 	if ev.Type == gap.EventReported {
 		return c.gapReported(ctx, ev)
 	}
+	if ev.Type == eventSessionEnded {
+		return c.sessionEnded(ctx, ev)
+	}
 
 	// The subject is loaded once, as an admin, purely to evaluate the SQL
 	// scope filter. Nothing from it reaches a script that way: the copy a

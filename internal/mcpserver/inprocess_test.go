@@ -41,8 +41,15 @@ func TestTheChatsSessionIsItsPersons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(local.Tools) != len(over.Tools) || len(local.Tools) < 20 {
+	// The same tools, but for the six an AI tool starts CoDNA sessions with
+	// (docs/adr/0070): the chat has its own of those names.
+	if len(local.Tools) != len(over.Tools)-6 || len(local.Tools) < 20 {
 		t.Errorf("in-process lists %d tools, HTTP %d", len(local.Tools), len(over.Tools))
+	}
+	for _, tool := range local.Tools {
+		if tool.Name == "start_session" {
+			t.Error("the chat is offered start_session over MCP beside its own")
+		}
 	}
 
 	if _, isErr := call(t, session, "get_document", map[string]any{"document": private.ID.String()}); !isErr {

@@ -268,3 +268,25 @@ RETURNING *;
 -- name: StopChatWait :execrows
 UPDATE chat_conversations SET state = 'stopped', state_reason = sqlc.arg(reason), waiting = NULL, updated_at = now()
 WHERE id = sqlc.arg(id) AND owner_id = sqlc.arg(owner_id) AND state = 'waiting_sessions';
+
+-- A conversation that came from somewhere other than the person's chat
+-- (docs/adr/0070, phase 4): the holder of an AI tool's sessions, or a fork.
+-- name: CreateChatConversationFrom :one
+INSERT INTO chat_conversations (id, owner_id, title, origin)
+VALUES (sqlc.arg(id), sqlc.arg(owner_id), sqlc.arg(title), sqlc.arg(origin))
+RETURNING *;
+
+-- The person's open conversation from origin, the latest.
+-- name: OpenChatConversationFrom :one
+SELECT * FROM chat_conversations
+WHERE owner_id = sqlc.arg(owner_id) AND origin = sqlc.arg(origin) AND closed_at IS NULL AND parent_id IS NULL
+ORDER BY created_at DESC LIMIT 1;
+
+-- A message copied into a fork, as it was.
+-- name: CopyChatMessage :exec
+INSERT INTO chat_messages (id, conversation_id, seq, role, content, model, context)
+VALUES (sqlc.arg(id), sqlc.arg(conversation_id), sqlc.arg(seq), sqlc.arg(role), sqlc.arg(content), sqlc.arg(model), sqlc.narg(context));
+
+-- A holder's sub-session that ended and was seen, closed to make room.
+-- name: CloseChatSub :exec
+UPDATE chat_conversations SET closed_at = now() WHERE id = $1 AND parent_id IS NOT NULL;
