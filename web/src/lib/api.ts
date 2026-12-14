@@ -481,6 +481,14 @@ export const api = {
   /** Sends a message; what the chat does streams to onEvent until it answers, stops, or waits. */
   chatSend: (text: string, model: string, context: ChatContext | undefined, onEvent: (e: ChatEvent) => void, signal?: AbortSignal) =>
     stream('/chat/messages', { text, model, ...(context ? { context } : {}) }, onEvent, signal),
+  /** Follows the answer running in a conversation from the event after `after`
+   *  (adr/0070); ends at once when none runs. */
+  chatFollow: (id: string, after: number, onEvent: (e: ChatEvent) => void, signal?: AbortSignal) =>
+    stream(`/chat/conversations/${encodeURIComponent(id)}/stream?after=${after}`, undefined, onEvent, signal),
+  /** Stops the answer running in a conversation; its stream ends with `stopped`. */
+  chatStop: (id: string) => request<void>(`/chat/conversations/${encodeURIComponent(id)}/stop`, { method: 'POST' }),
+  /** Marks a conversation looked at: a failed or stopped answer is no longer new. */
+  chatSeen: (id: string) => request<void>(`/chat/conversations/${encodeURIComponent(id)}/seen`, { method: 'POST' }),
   /** Do it, or Don't, for changes the chat asked about; the rest of the answer streams on. */
   chatDecide: (decisions: { id: string; do: boolean }[], onEvent: (e: ChatEvent) => void, signal?: AbortSignal) =>
     stream('/chat/decide', { decisions }, onEvent, signal),
@@ -550,14 +558,17 @@ export const api = {
 
 /** Posts, and reads the server-sent events the answer streams. A refusal
  *  arrives as the last event, `failed`. */
+/** Reads a chat answer's events: POSTs `body`, or GETs when there is none. */
 async function stream(path: string, body: unknown, onEvent: (e: ChatEvent) => void, signal?: AbortSignal): Promise<void> {
-  const response = await fetch(`/api${path}`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify(body),
-    signal,
-  });
+  const response = await fetch(`/api${path}`, body === undefined
+    ? { method: 'GET', credentials: 'same-origin', headers: { Accept: 'text/event-stream' }, signal }
+    : {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify(body),
+      signal,
+    });
   if (!response.ok) {
     const text = await response.text();
     const err = (text ? JSON.parse(text) : null)?.error ?? {};

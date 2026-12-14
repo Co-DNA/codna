@@ -60,6 +60,7 @@ export class Live {
   #deps: LiveDeps;
   #listeners = new Set<Listener>();
   #commentListeners = new Set<() => void>();
+  #chatListeners = new Set<() => void>();
   #source: EventSource | null = null;
   #running = false;
   /** Counts starts and stops, so an answer that arrives after either is
@@ -121,6 +122,27 @@ export class Live {
     };
   }
 
+  /** Calls `fn` whenever an answer of the person's chat may have started,
+   *  ended or come to wait on them (adr/0070), and when the stream comes back
+   *  after a gap. Nothing else hears of it: a chat answering does not make
+   *  every page look again. */
+  chat(fn: () => void): () => void {
+    this.#chatListeners.add(fn);
+    return () => {
+      this.#chatListeners.delete(fn);
+    };
+  }
+
+  #chatChanged() {
+    for (const fn of this.#chatListeners) {
+      try {
+        fn();
+      } catch (err) {
+        console.warn('live chat listener failed', err);
+      }
+    }
+  }
+
   #commentsChanged() {
     for (const fn of this.#commentListeners) {
       try {
@@ -171,6 +193,7 @@ export class Live {
       this.#retry = undefined;
       this.#connect();
       this.#changed();
+      this.#chatChanged();
     } else {
       this.#disconnect();
     }
@@ -188,10 +211,20 @@ export class Live {
       if (this.#opened) {
         this.#changed();
         this.#commentsChanged();
+        this.#chatChanged();
       }
       this.#opened = true;
     };
-    source.addEventListener('changed', () => this.#changed());
+    source.addEventListener('changed', (e) => {
+      let what: string | undefined;
+      try {
+        what = (JSON.parse((e as MessageEvent<string>).data) as { what?: string }).what;
+      } catch {
+        what = undefined;
+      }
+      if (what === 'chat') this.#chatChanged();
+      else this.#changed();
+    });
     source.addEventListener('document', (e) => {
       let said: Watched;
       try {

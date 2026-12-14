@@ -207,6 +207,10 @@ func TestStopStopsAnAnswerAndItStaysMarkedUntilSeen(t *testing.T) {
 	if c.State != chat.StateStopped || c.StateReason != "Stopped." || !c.Unseen {
 		t.Errorf("stopped: %q %q unseen %v", c.State, c.StateReason, c.Unseen)
 	}
+	// What it had written by then is kept.
+	if items := c.Items; len(items) != 2 || items[1].Role != "assistant" || items[1].Text == "" {
+		t.Errorf("items after the stop = %+v", items)
+	}
 	if err := h.chat.Seen(ctx(), h.ana, conv); err != nil {
 		t.Fatal(err)
 	}

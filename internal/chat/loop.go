@@ -342,7 +342,15 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 		}
 		sent, _ := fit(msgs)
 		turn := model.Turn{Model: ref, Frame: frame, Tools: specs, Messages: plain(sent)}
-		reply, err := s.models.Converse(ctx, turn, price, func(text string) { emit(Event{Type: EventText, Text: text}) })
+		var written strings.Builder
+		reply, err := s.models.Converse(ctx, turn, price, func(text string) {
+			written.WriteString(text)
+			emit(Event{Type: EventText, Text: text})
+		})
+		if err != nil && ctx.Err() != nil && len(reply.Blocks) == 0 && strings.TrimSpace(written.String()) != "" {
+			// Stopped mid-sentence: what the person saw written is kept.
+			reply.Blocks = []model.Block{{Type: model.BlockText, Text: written.String()}}
+		}
 		var ce *model.ConverseError
 		switch {
 		case errors.As(err, &ce):

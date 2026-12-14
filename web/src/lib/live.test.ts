@@ -9,14 +9,14 @@ class FakeSource {
   closed = false;
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
-  #changed: (() => void)[] = [];
+  #changed: ((e?: { data: string }) => void)[] = [];
   #document: ((e: { data: string }) => void)[] = [];
 
   constructor(public url: string) {
     FakeSource.made.push(this);
   }
   addEventListener(type: string, fn: (e: { data: string }) => void) {
-    if (type === 'changed') this.#changed.push(fn as () => void);
+    if (type === 'changed') this.#changed.push(fn as (e?: { data: string }) => void);
     if (type === 'document') this.#document.push(fn);
   }
   close() {
@@ -28,8 +28,8 @@ class FakeSource {
     this.readyState = 1;
     this.onopen?.();
   }
-  changed() {
-    this.#changed.forEach((fn) => fn());
+  changed(what?: string) {
+    this.#changed.forEach((fn) => fn(what ? { data: JSON.stringify({ what }) } : undefined));
   }
   document(said: object) {
     this.#document.forEach((fn) => fn({ data: JSON.stringify(said) }));
@@ -91,6 +91,27 @@ describe('live updates', () => {
     expect(looks).toBe(0);
     vi.advanceTimersByTime(1);
     expect(looks).toBe(1);
+  });
+
+  it("tells the chat alone that an answer of the person's chat changed", () => {
+    let chats = 0;
+    live.chat(() => chats++);
+    live.start();
+    latest().open();
+    latest().changed('chat');
+    vi.advanceTimersByTime(1000);
+    expect(chats).toBe(1);
+    expect(looks).toBe(0); // no other page looks again
+
+    latest().changed('inbox');
+    vi.advanceTimersByTime(1000);
+    expect(looks).toBe(1);
+    expect(chats).toBe(1);
+
+    // Back after a gap, the chat looks again too.
+    latest().drop();
+    latest().open();
+    expect(chats).toBe(2);
   });
 
   it('looks again after the connection drops and comes back, since it may have missed something', () => {

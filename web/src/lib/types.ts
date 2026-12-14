@@ -1595,6 +1595,15 @@ export interface ChatConversation {
   closed_at?: string;
   /** The model no longer gets the whole conversation, only its latest part. */
   long: boolean;
+  /** Where its answers stand (adr/0070): answered, answering, waiting on the
+   *  person, failed or stopped, with why. */
+  state?: 'idle' | 'working' | 'waiting' | 'failed' | 'stopped';
+  state_reason?: string;
+  /** Failed or stopped since the person last looked. */
+  unseen?: boolean;
+  /** An answer under way on this server: the items end where it began, and
+   *  its stream from the start draws the rest. */
+  running?: { seq: number };
 }
 
 export interface ChatBudget {
@@ -1635,13 +1644,17 @@ export interface ChatAgent {
 }
 
 /** What sending, or deciding, streams back. */
-export type ChatEvent =
+/** What a chat answer streams. `seq` numbers the events of one answer from 1
+ *  (adr/0070), so a window can follow it again from the last it had. */
+export type ChatEvent = { seq?: number } & (
+  | { type: 'started'; conversation: string }
   | { type: 'text'; text: string }
   | { type: 'tool' | 'confirm'; tool: ChatTool }
   | { type: 'waiting' }
   | { type: 'done'; budget?: ChatBudget }
   | { type: 'stopped'; reason: string; budget?: ChatBudget }
-  | { type: 'failed'; reason: string; code?: string };
+  | { type: 'failed'; reason: string; code?: string }
+);
 
 /** Someone this person named in a transcript, whose voice is remembered for them (adr/0067). */
 export interface Voice {

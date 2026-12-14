@@ -2,9 +2,15 @@
 // panel beside every other page. Both read and write this, so the
 // conversation is the same in either, and an answer goes on being written
 // while the person moves from page to page.
+//
+// The answer runs on the server (docs/adr/0070): a window that closes, or
+// loses the network, stops only following it. Coming back, the chat reads
+// the conversation up to where the answer began and follows it from its
+// first event; Stop asks the server to stop it.
 
 import { api } from './api';
 import { waitingTools, withTool } from './chat';
+import { live } from './live';
 import { cutShortWords, isRecording, uploadRecording, waitForPage } from './recordings';
 import { tree } from './tree.svelte';
 import { ApiError, type ChatAgent, type ChatContext, type ChatEvent, type ChatItem, type ChatState, type ChatTool } from './types';
@@ -95,6 +101,11 @@ class ChatStore {
 
   private controller: AbortController | null = null;
   private loading: Promise<void> | null = null;
+  /** The last event of the answer under way that this window has. */
+  private seq = 0;
+  /** When this window last took up an answer it was not following, so a
+   *  stream that keeps ending is not asked for again at once. */
+  private resumedAt = 0;
 
   constructor() {
     try {
@@ -149,6 +160,7 @@ class ChatStore {
   show() {
     this.setOpen(true);
     this.focusTick++;
+    this.seen();
   }
 
   hide() {
@@ -190,14 +202,32 @@ class ChatStore {
         }
         if (!this.model || !s.models.includes(this.model)) this.model = s.model;
         this.error = null;
+        const c = s.conversation;
+        // An answer that failed or was stopped while nobody watched says so.
+        if (c?.unseen && (c.state === 'failed' || c.state === 'stopped') && !this.notice) {
+          this.notice = { kind: c.state, text: c.state_reason || '' };
+        }
       } catch (err) {
         this.error = err instanceof Error ? err.message : String(err);
       } finally {
         this.loaded = true;
         this.loading = null;
       }
+      // An answer under way that this window is not following: take it up
+      // from its start, the conversation having been read up to it.
+      const c = this.state?.conversation;
+      if (c?.running && !this.streaming) this.resume(c.id);
     })();
     return this.loading;
+  }
+
+  private resume(id: string) {
+    const wait = Math.max(0, this.resumedAt + 1000 - Date.now());
+    this.resumedAt = Date.now() + wait;
+    setTimeout(() => {
+      if (this.streaming || this.state?.conversation?.id !== id || !this.state.conversation.running) return;
+      void this.run((signal) => api.chatFollow(id, 0, this.onEvent, signal));
+    }, wait);
   }
 
   // The turn the chat is writing: the last item, from the chat.
@@ -213,7 +243,13 @@ class ChatStore {
   }
 
   private onEvent = (e: ChatEvent) => {
+    if (e.seq) this.seq = e.seq;
     switch (e.type) {
+      case 'started':
+        // The conversation the answer runs in: a new one, when this message
+        // opened it. Known now, so what was measured is not forgotten.
+        this.conversation = e.conversation;
+        break;
       case 'text': {
         // What it writes after calling tools is its next reply, an item of
         // its own as the server keeps it: the thread then reads the same
@@ -259,6 +295,7 @@ class ChatStore {
 
   private async run(go: (signal: AbortSignal) => Promise<void>) {
     this.notice = null;
+    this.seq = 0;
     this.streaming = true;
     this.since = Date.now();
     this.controller = new AbortController();
@@ -278,7 +315,7 @@ class ChatStore {
 
   /** Whether a message can go now: not while a file is still going up. */
   get canSend(): boolean {
-    return Boolean(this.state && !this.state.refusal && !this.streaming && this.waiting.length === 0 &&
+    return Boolean(this.state && !this.state.refusal && !this.streaming && !this.state.busy && this.waiting.length === 0 &&
       !this.attachments.some((a) => a.status === 'uploading'));
   }
 
@@ -368,6 +405,7 @@ class ChatStore {
     // A selection, and what was attached, go with the one message.
     this.clearSelection();
     this.attachments = this.attachments.filter((a) => a.status === 'failed');
+    this.seen();
     void this.run((signal) => api.chatSend(text, this.model, context, this.onEvent, signal));
   }
 
@@ -395,8 +433,25 @@ class ChatStore {
     return true;
   }
 
+  /** Stops the answer on the server; the stream it is followed by ends with
+   *  `stopped`. Before the server has said which conversation it runs in,
+   *  or when it cannot be reached, the following is given up instead. */
   stop() {
-    this.controller?.abort();
+    const id = this.conversation;
+    if (!id) {
+      this.controller?.abort();
+      return;
+    }
+    api.chatStop(id).catch(() => this.controller?.abort());
+  }
+
+  /** The person has seen how the last answer ended. */
+  private seen() {
+    const c = this.state?.conversation;
+    if (c?.unseen) {
+      c.unseen = false;
+      api.chatSeen(c.id).catch(() => {});
+    }
   }
 
   /** Marks an answer wrong, with what the person said, or takes it away
@@ -427,6 +482,14 @@ class ChatStore {
 }
 
 export const chat = new ChatStore();
+
+// An answer that started, ended or came to wait on the person elsewhere (in
+// another tab, the desktop app) is read again here.
+if (typeof window !== 'undefined') {
+  live.chat(() => {
+    if (chat.loaded && !chat.streaming) void chat.load();
+  });
+}
 
 /** ⌘↵ (Ctrl+Enter) says yes to the change that waits, from anywhere in the
  *  chat and nowhere else: focus must be inside an element marked data-chat,
