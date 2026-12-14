@@ -2,8 +2,9 @@
 
 **Status:** Accepted · 2026-12-14, with Tornike's two decisions on the plan: the web app gets several
 conversations too, and sub-sessions change pages without asking by default. Amends
-[0050](0050-a-person-can-talk-to-codna-in-a-chat.md). Built in phases; **phase 1 is built**: answers run on
-the server, under a lease, and a window follows them again. Phases 2 to 4 are not.
+[0050](0050-a-person-can-talk-to-codna-in-a-chat.md). Built in phases; **phases 1 and 2 are built**: answers run on
+the server, under a lease, and a window follows them again; a person keeps several open
+conversations, up to three answering at once. Phases 3 and 4 are not.
 
 ## Context
 
@@ -42,7 +43,10 @@ sorts them by what needs the person.
 5. **An answer runs at most 15 minutes,** tools included. A server shutting down stops the answers
    it runs and they say CoDNA restarted.
 6. **Several sessions (phase 2).** "One conversation at a time" is replaced: a person keeps several
-   open conversations, in the web app and the desktop app, with a cap on how many answer at once.
+   open conversations, in the web app and the desktop app, with a cap on how many answer at once:
+   three, and at most 20 open, the one left longest closed to make room. A message names its
+   conversation, or asks for a new one; a client that names none means the latest open one, so old
+   clients keep working.
 7. **Sub-sessions (phase 3).** A conversation can start another with a brief, a model, a spending
    cap and a mode; the parent receives a short report when it ends, not the transcript. One level
    deep. Its mode defaults to **write**: it changes pages as its person, with their grants, without a

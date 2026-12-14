@@ -419,11 +419,15 @@ func (s *Service) findPerson(ctx context.Context, who string) (sqlcgen.User, err
 
 // State is what the Chat page shows a person.
 type State struct {
+	// Conversation is the person's latest open conversation, in full.
 	Conversation *Conversation `json:"conversation"`
-	Closed       []ClosedOne   `json:"closed"`
-	Models       []string      `json:"models"`
-	Model        string        `json:"model"`
-	Budget       Budget        `json:"budget"`
+	// Open is all their open conversations, the latest first, Conversation
+	// among them (docs/adr/0070, phase 2).
+	Open   []OpenOne   `json:"open"`
+	Closed []ClosedOne `json:"closed"`
+	Models []string    `json:"models"`
+	Model  string      `json:"model"`
+	Budget Budget      `json:"budget"`
 	// Memory is the person's chat memory (docs/adr/0052): on or off, its
 	// page, and what last night changed.
 	Memory Memory `json:"memory"`
@@ -602,7 +606,7 @@ func (s *Service) State(ctx context.Context, actor domain.Actor) (State, error) 
 	if err != nil {
 		return State{}, err
 	}
-	out := State{Closed: []ClosedOne{}, Agents: []AskableAgent{}}
+	out := State{Open: []OpenOne{}, Closed: []ClosedOne{}, Agents: []AskableAgent{}}
 	if out.Models, err = s.modelsFor(ctx, actor.ID, st); err != nil {
 		return State{}, err
 	}
@@ -641,6 +645,14 @@ func (s *Service) State(ctx context.Context, actor domain.Actor) (State, error) 
 	case !store.IsNotFound(err):
 		return State{}, fmt.Errorf("read the conversation: %w", err)
 	}
+	open, err := s.store.OpenChatConversations(ctx, actor.ID)
+	if err != nil {
+		return State{}, fmt.Errorf("read open conversations: %w", err)
+	}
+	for _, c := range open {
+		state, reason := s.stateOf(c)
+		out.Open = append(out.Open, OpenOne{ID: c.ID, Title: c.Title, State: state, StateReason: reason, Unseen: unseen(c, state), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt})
+	}
 	closed, err := s.store.ClosedChatConversations(ctx, actor.ID)
 	if err != nil {
 		return State{}, fmt.Errorf("read closed conversations: %w", err)
@@ -651,7 +663,8 @@ func (s *Service) State(ctx context.Context, actor domain.Actor) (State, error) 
 	return out, nil
 }
 
-// Closed answers one of the person's closed conversations, to read.
+// Closed answers one of the person's conversations, to read: a closed one,
+// or since docs/adr/0070 an open one too.
 func (s *Service) Closed(ctx context.Context, actor domain.Actor, id uuid.UUID) (Conversation, error) {
 	if err := person(actor); err != nil {
 		return Conversation{}, err
@@ -666,25 +679,10 @@ func (s *Service) Closed(ctx context.Context, actor domain.Actor, id uuid.UUID) 
 	return s.view(ctx, actor, row)
 }
 
-// StartOver closes the open conversation; the next message opens a new one.
+// StartOver closes the latest open conversation; the next message without
+// a conversation named opens a new one.
 func (s *Service) StartOver(ctx context.Context, actor domain.Actor) error {
-	if err := person(actor); err != nil {
-		return err
-	}
-	row, err := s.store.OpenChatConversation(ctx, actor.ID)
-	if store.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read the conversation: %w", err)
-	}
-	if state, _ := s.stateOf(row); state == StateWorking {
-		return domain.Conflict("the chat is still answering; wait for it, or stop it first")
-	}
-	if _, err := s.store.CloseChatConversation(ctx, actor.ID); err != nil {
-		return fmt.Errorf("close the conversation: %w", err)
-	}
-	return nil
+	return s.Close(ctx, actor, uuid.Nil)
 }
 
 // Leaving deletes a person's conversations as their account is switched off
@@ -728,7 +726,7 @@ func (s *Service) view(ctx context.Context, actor domain.Actor, row sqlcgen.Chat
 	w := readWaiting(row.Waiting)
 	c := Conversation{ID: row.ID, Title: row.Title, CreatedAt: row.CreatedAt, ClosedAt: row.ClosedAt}
 	c.State, c.StateReason = s.stateOf(row)
-	c.Unseen = (c.State == StateFailed || c.State == StateStopped) && (row.SeenAt == nil || row.SeenAt.Before(row.UpdatedAt))
+	c.Unseen = unseen(row, c.State)
 	if a := s.running(row.ID); a != nil && c.State == StateWorking {
 		// What the answer has written so far comes from following it.
 		c.Running = &Running{Seq: a.seq()}

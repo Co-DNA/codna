@@ -42,6 +42,13 @@ const (
 	// maxEvents is how many events one answer keeps for a window to follow
 	// it from the start; past it, text is joined onto the text before.
 	maxEvents = 20_000
+	// MaxAnswering is how many of a person's conversations may answer at
+	// once (docs/adr/0070, phase 2).
+	MaxAnswering = 3
+	// MaxOpen is how many open conversations a person keeps; opening one
+	// more closes the one that moved least recently and is not answering or
+	// waiting on them. Closed, it is still there to read.
+	MaxOpen = 20
 )
 
 // The states a conversation is in (db/migrations/00072_chat_runs.sql).
@@ -197,11 +204,29 @@ func (s *Service) running(conv uuid.UUID) *answer {
 }
 
 // claim takes a conversation for an answer, or says one is already running
-// in it.
-func (s *Service) claim(ctx context.Context, conv uuid.UUID) error {
-	_, err := s.store.ClaimChatRun(ctx, sqlcgen.ClaimChatRunParams{ID: conv, Holder: s.answers.holder, LeaseSeconds: int32(leaseFor / time.Second)})
+// in it, or that its person has MaxAnswering answering already.
+func (s *Service) claim(ctx context.Context, owner, conv uuid.UUID) error {
+	busy := false
+	err := s.store.Tx(ctx, func(q *sqlcgen.Queries) error {
+		if err := q.LockChatOwner(ctx, owner.String()); err != nil {
+			return err
+		}
+		n, err := q.CountChatsAnswering(ctx, sqlcgen.CountChatsAnsweringParams{OwnerID: owner, Besides: conv})
+		if err != nil {
+			return err
+		}
+		if n >= MaxAnswering {
+			busy = true
+			return nil
+		}
+		_, err = q.ClaimChatRun(ctx, sqlcgen.ClaimChatRunParams{ID: conv, Holder: s.answers.holder, LeaseSeconds: int32(leaseFor / time.Second)})
+		return err
+	})
+	if busy {
+		return domain.Conflict("%d of your conversations are answering already; wait for one, or stop it first", MaxAnswering)
+	}
 	if store.IsNotFound(err) {
-		return domain.Conflict("your chat is still answering; wait for it, or stop it first")
+		return domain.Conflict("this conversation is still answering; wait for it, or stop it first")
 	}
 	if err != nil {
 		return fmt.Errorf("start the answer: %w", err)

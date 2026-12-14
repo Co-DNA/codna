@@ -1,12 +1,30 @@
 -- A person's chat (docs/adr/0050): conversations, their messages, what each
 -- message cost, and people's own budgets.
 
+-- A person's latest open conversation: the one a client that knows of only
+-- one means (docs/adr/0070).
 -- name: OpenChatConversation :one
-SELECT * FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL;
+SELECT * FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL
+ORDER BY updated_at DESC, id DESC
+LIMIT 1;
+
+-- A person's open conversations, the latest first (docs/adr/0070).
+-- name: OpenChatConversations :many
+SELECT * FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL
+ORDER BY updated_at DESC, id DESC
+LIMIT 50;
+
+-- A conversation just opened for a message that could not start, gone
+-- again: one with any message in it stays.
+-- name: DeleteEmptyChatConversation :exec
+DELETE FROM chat_conversations c WHERE c.id = $1
+  AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.conversation_id = c.id);
+
+-- name: CountOpenChatConversations :one
+SELECT count(*)::int FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL;
 
 -- name: CreateChatConversation :one
 INSERT INTO chat_conversations (id, owner_id) VALUES ($1, $2)
-ON CONFLICT (owner_id) WHERE closed_at IS NULL DO UPDATE SET updated_at = chat_conversations.updated_at
 RETURNING *;
 
 -- name: GetChatConversation :one
@@ -23,7 +41,7 @@ UPDATE chat_conversations SET title = sqlc.arg(title) WHERE id = sqlc.arg(id) AN
 
 -- name: CloseChatConversation :execrows
 UPDATE chat_conversations SET closed_at = now(), waiting = NULL
-WHERE owner_id = $1 AND closed_at IS NULL;
+WHERE id = $1 AND owner_id = $2 AND closed_at IS NULL;
 
 -- name: ClosedChatConversations :many
 SELECT id, title, created_at, closed_at FROM chat_conversations
@@ -153,6 +171,17 @@ UPDATE chat_conversations SET
 WHERE id = sqlc.arg(id) AND closed_at IS NULL
   AND (state <> 'working' OR lease_until IS NULL OR lease_until < now())
 RETURNING *;
+
+-- Holds a person's claims one at a time, until the transaction ends, so the
+-- count of their answers running is not raced past MaxAnswering.
+-- name: LockChatOwner :exec
+SELECT pg_advisory_xact_lock(hashtextextended('chat:' || sqlc.arg(owner_id)::text, 0));
+
+-- How many of a person's conversations are answering now, besides one.
+-- name: CountChatsAnswering :one
+SELECT count(*)::int FROM chat_conversations
+WHERE owner_id = sqlc.arg(owner_id) AND id <> sqlc.arg(besides) AND closed_at IS NULL
+  AND state = 'working' AND lease_until >= now();
 
 -- Keeps the lease while the answer runs, and says whether Stop was pressed
 -- meanwhile. No row: the lease went to another process.

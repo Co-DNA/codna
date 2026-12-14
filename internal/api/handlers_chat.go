@@ -79,6 +79,10 @@ func (s *Server) handleChatSend(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Text  string `json:"text"`
 		Model string `json:"model"`
+		// Conversation is the open conversation it goes to, or with New a
+		// new one; with neither, the latest open one (docs/adr/0070).
+		Conversation string `json:"conversation"`
+		New          bool   `json:"new"`
 		// Context is what the person is looking at: a page by id, a
 		// passage they selected, or a folder as space:path.
 		Context *struct {
@@ -104,9 +108,18 @@ func (s *Server) handleChatSend(w http.ResponseWriter, r *http.Request) {
 			where.Pages = append(where.Pages, chat.PageRef{DocumentID: p.Document, Added: p.Added})
 		}
 	}
+	into := chat.Into{New: req.New}
+	if req.Conversation != "" {
+		id, err := uuid.Parse(req.Conversation)
+		if err != nil {
+			s.fail(w, r, domain.DeniedRead("conversation"))
+			return
+		}
+		into.Conversation = id
+	}
 	actor := ActorFrom(r.Context())
 	s.chatStream(w, r, func(emit func(chat.Event)) error {
-		return s.chat.Send(r.Context(), actor, req.Text, req.Model, where, emit)
+		return s.chat.SendTo(r.Context(), actor, into, req.Text, req.Model, where, emit)
 	})
 }
 
@@ -117,6 +130,9 @@ func (s *Server) handleChatDecide(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Decisions []chat.Decision `json:"decisions"`
+		// Conversation is the one whose changes wait; empty, the latest
+		// open one that waits on the person.
+		Conversation string `json:"conversation"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		s.fail(w, r, err)
@@ -126,9 +142,18 @@ func (s *Server) handleChatDecide(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, domain.Invalid("decide on at least one change"))
 		return
 	}
+	conv := uuid.Nil
+	if req.Conversation != "" {
+		id, err := uuid.Parse(req.Conversation)
+		if err != nil {
+			s.fail(w, r, domain.DeniedRead("conversation"))
+			return
+		}
+		conv = id
+	}
 	actor := ActorFrom(r.Context())
 	s.chatStream(w, r, func(emit func(chat.Event)) error {
-		return s.chat.Decide(r.Context(), actor, req.Decisions, emit)
+		return s.chat.DecideIn(r.Context(), actor, conv, req.Decisions, emit)
 	})
 }
 
@@ -229,6 +254,12 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 // conversations; its stream ends with `stopped`.
 func (s *Server) handleChatStop(w http.ResponseWriter, r *http.Request) {
 	s.chatConversationCall(w, r, s.chat.Stop)
+}
+
+// handleChatClose closes one of the person's open conversations; it stays to
+// read (docs/adr/0070).
+func (s *Server) handleChatClose(w http.ResponseWriter, r *http.Request) {
+	s.chatConversationCall(w, r, s.chat.Close)
 }
 
 // handleChatSeen marks one of the person's conversations as looked at: a

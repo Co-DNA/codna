@@ -14,7 +14,6 @@ import (
 
 	"github.com/Co-DNA/codna/internal/domain"
 	"github.com/Co-DNA/codna/internal/model"
-	"github.com/Co-DNA/codna/internal/store"
 	"github.com/Co-DNA/codna/internal/store/sqlcgen"
 )
 
@@ -43,17 +42,31 @@ type Event struct {
 	Budget       *Budget    `json:"budget,omitempty"`
 }
 
-// Send adds the person's message to their open conversation, opening one if
-// there is none, starts the answer on the server and follows it until it
-// answers, stops, or waits for the person to decide on a change. Events go
+// Send adds the person's message to their latest open conversation, opening
+// one if there is none, starts the answer on the server and follows it until
+// it answers, stops, or waits for the person to decide on a change. Events go
 // to emit as they happen. When ctx ends, the following stops; the answer
 // goes on (docs/adr/0070).
 func (s *Service) Send(ctx context.Context, actor domain.Actor, text, ref string, where *Context, emit func(Event)) error {
-	a, err := s.StartSend(ctx, actor, text, ref, where)
+	return s.SendTo(ctx, actor, Into{}, text, ref, where, emit)
+}
+
+// SendTo is Send to the conversation into names.
+func (s *Service) SendTo(ctx context.Context, actor domain.Actor, into Into, text, ref string, where *Context, emit func(Event)) error {
+	a, err := s.StartSendTo(ctx, actor, into, text, ref, where)
 	if err != nil {
 		return err
 	}
 	return s.follow(ctx, a.answer, 0, emit)
+}
+
+// Into says which of a person's conversations a message goes to
+// (docs/adr/0070, phase 2): Conversation, an open one of theirs; or a new
+// one; or, with neither, their latest open conversation, opened when they
+// have none, as for a client that knows of only one.
+type Into struct {
+	Conversation uuid.UUID
+	New          bool
 }
 
 // Started is an answer started on the server, to follow.
@@ -62,9 +75,14 @@ type Started struct {
 	answer       *answer
 }
 
-// StartSend adds the person's message to their open conversation, opening
-// one if there is none, and starts the answer on the server.
+// StartSend adds the person's message to their latest open conversation,
+// opening one if there is none, and starts the answer on the server.
 func (s *Service) StartSend(ctx context.Context, actor domain.Actor, text, ref string, where *Context) (Started, error) {
+	return s.StartSendTo(ctx, actor, Into{}, text, ref, where)
+}
+
+// StartSendTo is StartSend to the conversation into names.
+func (s *Service) StartSendTo(ctx context.Context, actor domain.Actor, into Into, text, ref string, where *Context) (Started, error) {
 	if err := person(actor); err != nil {
 		return Started{}, err
 	}
@@ -83,11 +101,13 @@ func (s *Service) StartSend(ctx context.Context, actor domain.Actor, text, ref s
 	if _, err := s.memoryRow(ctx, actor.ID); err != nil {
 		return Started{}, err
 	}
-	conv, err := s.store.CreateChatConversation(ctx, sqlcgen.CreateChatConversationParams{ID: uuid.Must(uuid.NewV7()), OwnerID: actor.ID})
+	conv, err := s.into(ctx, actor, into)
 	if err != nil {
-		return Started{}, fmt.Errorf("open a conversation: %w", err)
+		return Started{}, err
 	}
-	if err := s.claim(ctx, conv.ID); err != nil {
+	if err := s.claim(ctx, actor.ID, conv.ID); err != nil {
+		// A conversation opened for this message goes again with it.
+		_ = s.store.DeleteEmptyChatConversation(context.WithoutCancel(ctx), conv.ID)
 		return Started{}, err
 	}
 	if w := readWaiting(conv.Waiting); w != nil {
@@ -124,7 +144,13 @@ type Decision struct {
 // runs, as them, and the rest answer the model that they said no. Once every
 // call of the turn is decided, the chat goes on.
 func (s *Service) Decide(ctx context.Context, actor domain.Actor, decisions []Decision, emit func(Event)) error {
-	a, err := s.StartDecide(ctx, actor, decisions)
+	return s.DecideIn(ctx, actor, uuid.Nil, decisions, emit)
+}
+
+// DecideIn is Decide in one conversation; uuid.Nil means the latest open
+// conversation that waits on the person.
+func (s *Service) DecideIn(ctx context.Context, actor domain.Actor, conv uuid.UUID, decisions []Decision, emit func(Event)) error {
+	a, err := s.StartDecideIn(ctx, actor, conv, decisions)
 	if err != nil {
 		return err
 	}
@@ -133,20 +159,19 @@ func (s *Service) Decide(ctx context.Context, actor domain.Actor, decisions []De
 
 // StartDecide starts carrying out what the person decided, on the server.
 func (s *Service) StartDecide(ctx context.Context, actor domain.Actor, decisions []Decision) (Started, error) {
+	return s.StartDecideIn(ctx, actor, uuid.Nil, decisions)
+}
+
+// StartDecideIn is StartDecide in one conversation, as DecideIn.
+func (s *Service) StartDecideIn(ctx context.Context, actor domain.Actor, id uuid.UUID, decisions []Decision) (Started, error) {
 	if err := person(actor); err != nil {
 		return Started{}, err
 	}
-	conv, err := s.store.OpenChatConversation(ctx, actor.ID)
-	if store.IsNotFound(err) {
-		return Started{}, domain.Invalid("nothing waits for you to decide")
-	}
+	conv, err := s.waitingIn(ctx, actor, id)
 	if err != nil {
-		return Started{}, fmt.Errorf("read the conversation: %w", err)
+		return Started{}, err
 	}
-	if readWaiting(conv.Waiting) == nil {
-		return Started{}, domain.Invalid("nothing waits for you to decide")
-	}
-	if err := s.claim(ctx, conv.ID); err != nil {
+	if err := s.claim(ctx, actor.ID, conv.ID); err != nil {
 		return Started{}, err
 	}
 	// Read again now that it is held: another tab may have decided first.

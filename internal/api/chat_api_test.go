@@ -152,6 +152,31 @@ func TestAPersonChatsAndManagementSetsTheBudget(t *testing.T) {
 		t.Errorf("items = %v", items)
 	}
 
+	// Several conversations (adr/0070, phase 2): a new one, a message to the
+	// one named, and closing one.
+	_, _, data = dana.stream("/api/chat/messages", map[string]any{"text": "Elsewhere", "new": true})
+	other, _ := data[0]["conversation"].(string)
+	if other == "" || other == conv {
+		t.Fatalf("a new conversation: %v", data)
+	}
+	if _, names, _ := dana.stream("/api/chat/messages", map[string]any{"text": "Back", "conversation": conv}); strings.Join(names, " ") != "started text done" {
+		t.Errorf("to the first: %v", names)
+	}
+	_, state = dana.do("GET", "/api/chat", nil)
+	if open := state["open"].([]any); len(open) != 2 || open[0].(map[string]any)["id"] != conv || open[0].(map[string]any)["state"] != "idle" {
+		t.Errorf("open = %v", state["open"])
+	}
+	if status, _ := dana.do("POST", "/api/chat/conversations/"+other+"/close", nil); status != http.StatusNoContent {
+		t.Errorf("close: %d", status)
+	}
+	if _, names, data := dana.stream("/api/chat/messages", map[string]any{"text": "Again", "conversation": other}); strings.Join(names, " ") != "failed" || data[0]["code"] != "invalid" {
+		t.Errorf("to a closed conversation: %v %v", names, data)
+	}
+	_, state = dana.do("GET", "/api/chat", nil)
+	if len(state["open"].([]any)) != 1 || len(state["closed"].([]any)) != 1 {
+		t.Errorf("after close: open %v closed %v", state["open"], state["closed"])
+	}
+
 	if status, _ := m.do("GET", "/api/chat", nil); status != http.StatusForbidden {
 		t.Errorf("management read a chat: %d", status)
 	}
@@ -194,7 +219,7 @@ func TestAPersonChatsAndManagementSetsTheBudget(t *testing.T) {
 	}
 	_, state = dana.do("GET", "/api/chat", nil)
 	closed := state["closed"].([]any)
-	if state["conversation"] != nil || len(closed) != 1 {
+	if state["conversation"] != nil || len(closed) != 2 {
 		t.Fatalf("after start over: %v", state)
 	}
 	id := closed[0].(map[string]any)["id"].(string)
@@ -205,7 +230,7 @@ func TestAPersonChatsAndManagementSetsTheBudget(t *testing.T) {
 	if status, _ := erin.do("GET", "/api/chat/conversations/"+id, nil); status != http.StatusNotFound {
 		t.Errorf("erin read dana's conversation: %d", status)
 	}
-	for _, call := range []string{"stop", "seen"} {
+	for _, call := range []string{"stop", "seen", "close"} {
 		if status, _ := erin.do("POST", "/api/chat/conversations/"+id+"/"+call, nil); status != http.StatusNotFound {
 			t.Errorf("erin's %s on dana's conversation: %d", call, status)
 		}

@@ -455,11 +455,16 @@ func (q *Queries) ClaimChatRun(ctx context.Context, arg ClaimChatRunParams) (Cha
 
 const closeChatConversation = `-- name: CloseChatConversation :execrows
 UPDATE chat_conversations SET closed_at = now(), waiting = NULL
-WHERE owner_id = $1 AND closed_at IS NULL
+WHERE id = $1 AND owner_id = $2 AND closed_at IS NULL
 `
 
-func (q *Queries) CloseChatConversation(ctx context.Context, ownerID uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, closeChatConversation, ownerID)
+type CloseChatConversationParams struct {
+	ID      uuid.UUID
+	OwnerID uuid.UUID
+}
+
+func (q *Queries) CloseChatConversation(ctx context.Context, arg CloseChatConversationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, closeChatConversation, arg.ID, arg.OwnerID)
 	if err != nil {
 		return 0, err
 	}
@@ -505,9 +510,38 @@ func (q *Queries) ClosedChatConversations(ctx context.Context, ownerID uuid.UUID
 	return items, nil
 }
 
+const countChatsAnswering = `-- name: CountChatsAnswering :one
+SELECT count(*)::int FROM chat_conversations
+WHERE owner_id = $1 AND id <> $2 AND closed_at IS NULL
+  AND state = 'working' AND lease_until >= now()
+`
+
+type CountChatsAnsweringParams struct {
+	OwnerID uuid.UUID
+	Besides uuid.UUID
+}
+
+// How many of a person's conversations are answering now, besides one.
+func (q *Queries) CountChatsAnswering(ctx context.Context, arg CountChatsAnsweringParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countChatsAnswering, arg.OwnerID, arg.Besides)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countOpenChatConversations = `-- name: CountOpenChatConversations :one
+SELECT count(*)::int FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL
+`
+
+func (q *Queries) CountOpenChatConversations(ctx context.Context, ownerID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countOpenChatConversations, ownerID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createChatConversation = `-- name: CreateChatConversation :one
 INSERT INTO chat_conversations (id, owner_id) VALUES ($1, $2)
-ON CONFLICT (owner_id) WHERE closed_at IS NULL DO UPDATE SET updated_at = chat_conversations.updated_at
 RETURNING id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested
 `
 
@@ -620,6 +654,18 @@ func (q *Queries) DeleteChatGroup(ctx context.Context, groupID uuid.UUID) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteEmptyChatConversation = `-- name: DeleteEmptyChatConversation :exec
+DELETE FROM chat_conversations c WHERE c.id = $1
+  AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.conversation_id = c.id)
+`
+
+// A conversation just opened for a message that could not start, gone
+// again: one with any message in it stays.
+func (q *Queries) DeleteEmptyChatConversation(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteEmptyChatConversation, id)
+	return err
 }
 
 const failLostChatRuns = `-- name: FailLostChatRuns :execrows
@@ -746,13 +792,28 @@ func (q *Queries) LockChatConversation(ctx context.Context, id uuid.UUID) (ChatC
 	return i, err
 }
 
+const lockChatOwner = `-- name: LockChatOwner :exec
+SELECT pg_advisory_xact_lock(hashtextextended('chat:' || $1::text, 0))
+`
+
+// Holds a person's claims one at a time, until the transaction ends, so the
+// count of their answers running is not raced past MaxAnswering.
+func (q *Queries) LockChatOwner(ctx context.Context, ownerID string) error {
+	_, err := q.db.Exec(ctx, lockChatOwner, ownerID)
+	return err
+}
+
 const openChatConversation = `-- name: OpenChatConversation :one
 
 SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL
+ORDER BY updated_at DESC, id DESC
+LIMIT 1
 `
 
 // A person's chat (docs/adr/0050): conversations, their messages, what each
 // message cost, and people's own budgets.
+// A person's latest open conversation: the one a client that knows of only
+// one means (docs/adr/0070).
 func (q *Queries) OpenChatConversation(ctx context.Context, ownerID uuid.UUID) (ChatConversation, error) {
 	row := q.db.QueryRow(ctx, openChatConversation, ownerID)
 	var i ChatConversation
@@ -772,6 +833,47 @@ func (q *Queries) OpenChatConversation(ctx context.Context, ownerID uuid.UUID) (
 		&i.StopRequested,
 	)
 	return i, err
+}
+
+const openChatConversations = `-- name: OpenChatConversations :many
+SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL
+ORDER BY updated_at DESC, id DESC
+LIMIT 50
+`
+
+// A person's open conversations, the latest first (docs/adr/0070).
+func (q *Queries) OpenChatConversations(ctx context.Context, ownerID uuid.UUID) ([]ChatConversation, error) {
+	rows, err := q.db.Query(ctx, openChatConversations, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ChatConversation{}
+	for rows.Next() {
+		var i ChatConversation
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.Title,
+			&i.Waiting,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ClosedAt,
+			&i.State,
+			&i.StateReason,
+			&i.SeenAt,
+			&i.LeaseHolder,
+			&i.LeaseUntil,
+			&i.StopRequested,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const renewChatRun = `-- name: RenewChatRun :one
