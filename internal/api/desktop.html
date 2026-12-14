@@ -1,0 +1,117 @@
+{{define "desktop"}}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{.Title}} · CoDNA</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+/* The web UI's tokens (web/src/app.css), the few this page uses, so it
+   reads as CoDNA in light and dark without loading the app. */
+:root {
+  color-scheme: light dark;
+  --font-sans: "CoDNA Sans", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --bg: light-dark(#ffffff, #191919);
+  --bg-raised: light-dark(#ffffff, #252525);
+  --bg-sunken: light-dark(#f9f8f7, #202020);
+  --bg-code: light-dark(#f7f6f3, #202020);
+  --border: light-dark(#e6e5e3, #333331);
+  --border-control: light-dark(#e6e5e3, #706f6b);
+  --text: light-dark(#2c2c2b, #f0efed);
+  --text-muted: light-dark(#5f5e59, #ada9a3);
+  --text-faint: light-dark(#686763, #9b9a97);
+  --accent: light-dark(#2c2c2b, #f0efed);
+  --accent-hover: light-dark(#111110, #ffffff);
+  --on-accent: light-dark(#ffffff, #191919);
+  --focus: light-dark(#2c2c2b, #f0efed);
+  --strand: light-dark(#0d6e6e, #4db6ac);
+  --c-gray-bg: light-dark(#f0efed, #333332);
+  --success: light-dark(#197532, #56d364);
+  --success-bg: light-dark(#e6f4ea, #12301a);
+  --warn: light-dark(#8a6410, #d9a441);
+  --warn-bg: light-dark(#fdf3e0, #2e2413);
+  --danger: light-dark(#a33a2a, #e08374);
+  --danger-bg: light-dark(#fbecea, #331c19);
+  --ring: light-dark(rgb(42 28 0 / 0.07), #383836);
+  --shadow-xs: 0 1px 2px light-dark(rgb(25 25 25 / 0.05), rgb(0 0 0 / 0.3));
+  --shadow-md: 0 0 0 1px var(--ring), 0 2px 6px light-dark(rgb(25 25 25 / 0.03), rgb(0 0 0 / 0.25)),
+    0 8px 12px light-dark(rgb(25 25 25 / 0.04), rgb(0 0 0 / 0.2));
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; display: flex; align-items: center; justify-content: center; padding: 48px 16px;
+  background: var(--bg-sunken); color: var(--text);
+  font-family: var(--font-sans); font-size: 0.875rem; line-height: 1.43;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  width: 100%; max-width: 420px; padding: 32px;
+  background: var(--bg-raised); border: 1px solid transparent; border-radius: 16px; box-shadow: var(--shadow-md);
+}
+.lockup { display: flex; align-items: center; gap: 8px; margin: 0; }
+.lockup svg { width: 28px; height: 28px; flex: none; }
+.lockup .p { fill: var(--text); }
+.lockup .s { fill: var(--strand); }
+.org { font-weight: 600; }
+.sep { color: var(--text-faint); }
+.wordmark { font-weight: 650; letter-spacing: -0.01em; }
+.dna { color: var(--strand); }
+h1 { margin: 32px 0 0; font-size: 1.5rem; font-weight: 700; line-height: 1.25; letter-spacing: -0.015em; text-wrap: balance; }
+.lede { margin: 8px 0 0; color: var(--text-muted); }
+.who {
+  display: flex; align-items: center; gap: 12px; margin: 20px 0 0; padding: 12px;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--bg-code);
+}
+.avatar {
+  display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 999px;
+  background: var(--c-gray-bg); color: var(--text-muted); font-weight: 650; font-size: 0.9375rem;
+}
+.who b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.who div span { display: block; color: var(--text-muted); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.notice {
+  display: flex; gap: 10px; margin: 16px 0 0; padding: 12px 14px; border-radius: 8px; font-size: 0.8125rem;
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); background: var(--warn-bg); color: var(--warn);
+}
+.notice.error { border-color: color-mix(in srgb, var(--danger) 35%, transparent); background: var(--danger-bg); color: var(--danger); }
+.notice svg { width: 16px; height: 16px; flex: none; margin-top: 1px; }
+.actions { display: flex; flex-direction: column; gap: 8px; margin: 24px 0 0; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 40px; padding: 0 15px;
+  border: 1px solid var(--border-control); border-radius: 8px; background: var(--bg-raised); box-shadow: var(--shadow-xs);
+  color: var(--text); font: inherit; font-weight: 500; text-decoration: none; cursor: pointer;
+  transition: background 100ms cubic-bezier(0.2, 0, 0, 1);
+}
+.btn:hover { background: color-mix(in srgb, var(--text) 5%, var(--bg-raised)); }
+.btn:active { scale: 0.98; }
+.btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.btn-primary { border-color: transparent; background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.btn-primary:hover { background: var(--accent-hover); }
+.foot { margin: 20px 0 0; color: var(--text-faint); font-size: 0.75rem; text-align: center; }
+@media (max-width: 480px) { body { padding: 24px 12px; align-items: flex-start; } main { padding: 24px 20px; } }
+@media (forced-colors: active) { .lockup .p, .lockup .s { fill: CanvasText; } }
+</style>
+</head>
+<body>
+<main>
+<p class="lockup">
+<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path class="p" d="M10.87 17.07C10.74 16.89 10.62 16.71 10.55 16.5C10.26 15.73 10.69 15.08 11.21 14.52C11.41 14.31 11.63 14.11 11.83 13.88C12.06 13.62 12.12 13.42 12.29 13.12C12.43 12.87 12.58 12.62 12.76 12.39C13.56 11.33 14.71 10.55 16 10.2C17.39 9.83 18.9 9.98 20.2 10.62C20.58 10.8 20.94 11.03 21.27 11.29L21.54 11.52C21.62 11.59 21.7 11.67 21.78 11.73C21.96 11.85 22.18 11.89 22.39 11.84C22.5 11.81 22.6 11.76 22.69 11.69L26.15 8.78C26.43 8.55 26.5 8.14 26.31 7.83C26.19 7.63 25.72 7.21 25.53 7.04C24.83 6.42 24.06 5.88 23.24 5.43C19.19 3.25 14.22 3.59 10.5 6.29C9.18 7.25 8.06 8.47 7.23 9.87C7.03 10.21 6.7 10.79 6.59 11.16C6.53 11.34 6.5 11.53 6.49 11.71C6.45 12.79 7.06 13.83 7.69 14.65C7.95 14.98 8.22 15.29 8.5 15.6C8.54 15.65 8.83 15.99 8.85 16L10.87 17.07Z"/><path class="s" d="M8.85 16C8.55 16.34 8.24 16.68 7.95 17.03C7.27 17.85 6.61 18.85 6.5 19.94C6.44 20.66 6.66 21.09 6.99 21.71C7.43 22.51 7.96 23.27 8.56 23.95C11.58 27.36 16.29 28.77 20.68 27.59C22.37 27.13 23.96 26.3 25.29 25.17C25.53 24.97 26.18 24.4 26.31 24.17C26.39 24.04 26.43 23.88 26.41 23.73C26.4 23.53 26.3 23.34 26.15 23.22L22.69 20.31C22.52 20.17 22.29 20.11 22.07 20.15C21.8 20.2 21.63 20.41 21.42 20.58C21.13 20.83 20.81 21.05 20.47 21.24C19.28 21.91 17.87 22.14 16.53 21.91C15 21.65 13.61 20.78 12.7 19.53C12.52 19.29 12.37 19.04 12.23 18.78C12.16 18.63 12.09 18.48 12 18.34C11.8 18.04 11.53 17.81 11.28 17.55C11.18 17.44 11.08 17.33 10.98 17.22C10.96 17.2 10.88 17.08 10.87 17.07L8.85 16Z"/></svg>
+{{if .Org}}<span class="org">{{.Org}}</span><span class="sep" aria-hidden="true">·</span>{{end}}
+<span class="wordmark">Co<span class="dna">DNA</span></span>
+</p>
+{{if .Ask}}
+<h1>Sign in to CoDNA Desktop?</h1>
+<p class="lede">The CoDNA app on this computer asks to sign in as you. It will read and write what you can.</p>
+<div class="who"><span class="avatar" aria-hidden="true">{{.Initial}}</span><div><b>{{.Name}}</b><span>{{.Email}}</span></div></div>
+<p class="notice"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.75 14.5 13.5h-13z"/><path d="M8 6.5v3"/><path d="M8 11.75v.01"/></svg><span>Only continue if you just started this from the app. If you didn't, cancel.</span></p>
+<form method="post" action="{{.Action}}" class="actions">
+<button class="btn btn-primary" type="submit">Continue</button>
+<a class="btn" href="{{.Cancel}}">Cancel</a>
+</form>
+<p class="foot">You'll be sent back to the app. Your browser stays signed in as it is.</p>
+{{else}}
+<h1>{{.Title}}</h1>
+<p class="notice error" role="alert"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v3.75"/><path d="M8 11v.01"/></svg><span>{{.Detail}}</span></p>
+<p class="lede">Start the sign-in again from the CoDNA app. You can close this tab.</p>
+{{end}}
+</main>
+</body></html>
+{{end}}
