@@ -15,6 +15,8 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 - A desktop app can sign in through the browser, so accounts that use single sign-on work in it
   too: the app opens `/auth/desktop`, the person signs in as usual, and the app trades a one-time
   code for a session of its own (ADR 0069).
+- A Desktop app page, in the account menu, offers CoDNA Desktop for macOS, Windows and Linux,
+  the visitor's own system first, and gives the address to sign in with.
 - A query a person makes through a postgres connection, from their chat or their own AI tool, is in
   management's audit as `connection.read`: who asked, the connection, whether it was answered and
   how many rows it gave. The statement and its parameters are not kept.
