@@ -412,6 +412,47 @@ func (q *Queries) ChatSpentByPersonSince(ctx context.Context, since time.Time) (
 	return items, nil
 }
 
+const claimChatRun = `-- name: ClaimChatRun :one
+
+UPDATE chat_conversations SET
+    state = 'working', state_reason = '', stop_requested = false,
+    lease_holder = $1::text, lease_until = now() + make_interval(secs => $2::int),
+    updated_at = now()
+WHERE id = $3 AND closed_at IS NULL
+  AND (state <> 'working' OR lease_until IS NULL OR lease_until < now())
+RETURNING id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested
+`
+
+type ClaimChatRunParams struct {
+	Holder       string
+	LeaseSeconds int32
+	ID           uuid.UUID
+}
+
+// An answer runs on the server, under a lease (docs/adr/0070).
+// Takes a conversation for an answer: only when no answer runs in it, or the
+// one that did has lost its lease.
+func (q *Queries) ClaimChatRun(ctx context.Context, arg ClaimChatRunParams) (ChatConversation, error) {
+	row := q.db.QueryRow(ctx, claimChatRun, arg.Holder, arg.LeaseSeconds, arg.ID)
+	var i ChatConversation
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Title,
+		&i.Waiting,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ClosedAt,
+		&i.State,
+		&i.StateReason,
+		&i.SeenAt,
+		&i.LeaseHolder,
+		&i.LeaseUntil,
+		&i.StopRequested,
+	)
+	return i, err
+}
+
 const closeChatConversation = `-- name: CloseChatConversation :execrows
 UPDATE chat_conversations SET closed_at = now(), waiting = NULL
 WHERE owner_id = $1 AND closed_at IS NULL
@@ -467,7 +508,7 @@ func (q *Queries) ClosedChatConversations(ctx context.Context, ownerID uuid.UUID
 const createChatConversation = `-- name: CreateChatConversation :one
 INSERT INTO chat_conversations (id, owner_id) VALUES ($1, $2)
 ON CONFLICT (owner_id) WHERE closed_at IS NULL DO UPDATE SET updated_at = chat_conversations.updated_at
-RETURNING id, owner_id, title, waiting, created_at, updated_at, closed_at
+RETURNING id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested
 `
 
 type CreateChatConversationParams struct {
@@ -486,6 +527,12 @@ func (q *Queries) CreateChatConversation(ctx context.Context, arg CreateChatConv
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ClosedAt,
+		&i.State,
+		&i.StateReason,
+		&i.SeenAt,
+		&i.LeaseHolder,
+		&i.LeaseUntil,
+		&i.StopRequested,
 	)
 	return i, err
 }
@@ -575,6 +622,47 @@ func (q *Queries) DeleteChatGroup(ctx context.Context, groupID uuid.UUID) (int64
 	return result.RowsAffected(), nil
 }
 
+const failLostChatRuns = `-- name: FailLostChatRuns :execrows
+UPDATE chat_conversations SET
+    state = 'failed', state_reason = $1,
+    lease_holder = NULL, lease_until = NULL, stop_requested = false, updated_at = now()
+WHERE state = 'working' AND lease_until < now()
+`
+
+// Answers whose process went without finishing them: a restart, a crash.
+func (q *Queries) FailLostChatRuns(ctx context.Context, reason string) (int64, error) {
+	result, err := q.db.Exec(ctx, failLostChatRuns, reason)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const finishChatRun = `-- name: FinishChatRun :exec
+UPDATE chat_conversations SET
+    state = $1, state_reason = $2,
+    lease_holder = NULL, lease_until = NULL, stop_requested = false, updated_at = now()
+WHERE id = $3 AND lease_holder = $4::text
+`
+
+type FinishChatRunParams struct {
+	State  string
+	Reason string
+	ID     uuid.UUID
+	Holder string
+}
+
+// Ends an answer: the state it ended in, and why.
+func (q *Queries) FinishChatRun(ctx context.Context, arg FinishChatRunParams) error {
+	_, err := q.db.Exec(ctx, finishChatRun,
+		arg.State,
+		arg.Reason,
+		arg.ID,
+		arg.Holder,
+	)
+	return err
+}
+
 const finishChatUse = `-- name: FinishChatUse :exec
 UPDATE chat_uses SET status = $1, error = $2, finished_at = now()
 WHERE id = $3
@@ -592,7 +680,7 @@ func (q *Queries) FinishChatUse(ctx context.Context, arg FinishChatUseParams) er
 }
 
 const getChatConversation = `-- name: GetChatConversation :one
-SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at FROM chat_conversations WHERE id = $1 AND owner_id = $2
+SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested FROM chat_conversations WHERE id = $1 AND owner_id = $2
 `
 
 type GetChatConversationParams struct {
@@ -611,12 +699,30 @@ func (q *Queries) GetChatConversation(ctx context.Context, arg GetChatConversati
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ClosedAt,
+		&i.State,
+		&i.StateReason,
+		&i.SeenAt,
+		&i.LeaseHolder,
+		&i.LeaseUntil,
+		&i.StopRequested,
 	)
 	return i, err
 }
 
+const lastChatMessageSeq = `-- name: LastChatMessageSeq :one
+SELECT coalesce(max(seq), 0)::int FROM chat_messages WHERE conversation_id = $1
+`
+
+// The place of a conversation's last message, 0 when it has none.
+func (q *Queries) LastChatMessageSeq(ctx context.Context, conversationID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, lastChatMessageSeq, conversationID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const lockChatConversation = `-- name: LockChatConversation :one
-SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at FROM chat_conversations WHERE id = $1 FOR UPDATE
+SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested FROM chat_conversations WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockChatConversation(ctx context.Context, id uuid.UUID) (ChatConversation, error) {
@@ -630,13 +736,19 @@ func (q *Queries) LockChatConversation(ctx context.Context, id uuid.UUID) (ChatC
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ClosedAt,
+		&i.State,
+		&i.StateReason,
+		&i.SeenAt,
+		&i.LeaseHolder,
+		&i.LeaseUntil,
+		&i.StopRequested,
 	)
 	return i, err
 }
 
 const openChatConversation = `-- name: OpenChatConversation :one
 
-SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL
+SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL
 `
 
 // A person's chat (docs/adr/0050): conversations, their messages, what each
@@ -652,8 +764,72 @@ func (q *Queries) OpenChatConversation(ctx context.Context, ownerID uuid.UUID) (
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ClosedAt,
+		&i.State,
+		&i.StateReason,
+		&i.SeenAt,
+		&i.LeaseHolder,
+		&i.LeaseUntil,
+		&i.StopRequested,
 	)
 	return i, err
+}
+
+const renewChatRun = `-- name: RenewChatRun :one
+UPDATE chat_conversations SET lease_until = now() + make_interval(secs => $1::int)
+WHERE id = $2 AND lease_holder = $3::text AND state = 'working'
+RETURNING stop_requested
+`
+
+type RenewChatRunParams struct {
+	LeaseSeconds int32
+	ID           uuid.UUID
+	Holder       string
+}
+
+// Keeps the lease while the answer runs, and says whether Stop was pressed
+// meanwhile. No row: the lease went to another process.
+func (q *Queries) RenewChatRun(ctx context.Context, arg RenewChatRunParams) (bool, error) {
+	row := q.db.QueryRow(ctx, renewChatRun, arg.LeaseSeconds, arg.ID, arg.Holder)
+	var stop_requested bool
+	err := row.Scan(&stop_requested)
+	return stop_requested, err
+}
+
+const requestChatStop = `-- name: RequestChatStop :execrows
+UPDATE chat_conversations SET stop_requested = true
+WHERE id = $1 AND owner_id = $2 AND state = 'working'
+`
+
+type RequestChatStopParams struct {
+	ID      uuid.UUID
+	OwnerID uuid.UUID
+}
+
+// Stop pressed on an answer this process does not run.
+func (q *Queries) RequestChatStop(ctx context.Context, arg RequestChatStopParams) (int64, error) {
+	result, err := q.db.Exec(ctx, requestChatStop, arg.ID, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const seeChatConversation = `-- name: SeeChatConversation :execrows
+UPDATE chat_conversations SET seen_at = now()
+WHERE id = $1 AND owner_id = $2
+`
+
+type SeeChatConversationParams struct {
+	ID      uuid.UUID
+	OwnerID uuid.UUID
+}
+
+func (q *Queries) SeeChatConversation(ctx context.Context, arg SeeChatConversationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, seeChatConversation, arg.ID, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setChatBudget = `-- name: SetChatBudget :exec

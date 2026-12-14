@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -79,10 +78,8 @@ type Service struct {
 	log         *slog.Logger
 	now         func() time.Time
 
-	// busy are the people whose chat is answering: a second message waits
-	// for the first, in another tab too.
-	mu   sync.Mutex
-	busy map[uuid.UUID]bool
+	// answers are the answers this process runs (docs/adr/0070).
+	answers *answers
 }
 
 type Option func(*Service)
@@ -102,8 +99,8 @@ func WithAutomations(a *automation.Service) Option { return func(s *Service) { s
 func New(st *store.Store, models *model.Service, tools Tools, opts ...Option) *Service {
 	s := &Service{
 		store: st, models: models, tools: tools, log: slog.Default(),
-		now:  func() time.Time { return time.Now().UTC() },
-		busy: map[uuid.UUID]bool{},
+		now:     func() time.Time { return time.Now().UTC() },
+		answers: newAnswers(),
 	}
 	for _, o := range opts {
 		o(s)
@@ -451,6 +448,22 @@ type Conversation struct {
 	// Long says the model no longer gets the whole conversation, only its
 	// latest part.
 	Long bool `json:"long"`
+	// State is the conversation's (docs/adr/0070): idle, working, waiting
+	// on the person, failed or stopped; StateReason says why it failed or
+	// stopped.
+	State       string `json:"state"`
+	StateReason string `json:"state_reason,omitempty"`
+	// Unseen says it failed or stopped since its person last looked.
+	Unseen bool `json:"unseen,omitempty"`
+	// Running is the answer under way in it, when this server runs it:
+	// Items end where it began, and following its stream from the start
+	// (events after 0) draws the rest. Seq is how many events it has sent.
+	Running *Running `json:"running,omitempty"`
+}
+
+// Running is an answer under way, to follow.
+type Running struct {
+	Seq int `json:"seq"`
 }
 
 // ClosedOne is a closed conversation in the list beneath.
@@ -606,9 +619,6 @@ func (s *Service) State(ctx context.Context, actor domain.Actor) (State, error) 
 	if out.Refusal == "" && len(out.Models) == 0 {
 		out.Refusal = "No model is ready for the chat yet. Management allows one and adds its provider's key."
 	}
-	s.mu.Lock()
-	out.Busy = s.busy[actor.ID]
-	s.mu.Unlock()
 	// An ask is paid from the person's chat budget: with no message to
 	// send, there is no agent to ask either.
 	if out.Refusal == "" {
@@ -627,6 +637,7 @@ func (s *Service) State(ctx context.Context, actor domain.Actor) (State, error) 
 			return State{}, err
 		}
 		out.Conversation = &c
+		out.Busy = c.State == StateWorking
 	case !store.IsNotFound(err):
 		return State{}, fmt.Errorf("read the conversation: %w", err)
 	}
@@ -660,10 +671,14 @@ func (s *Service) StartOver(ctx context.Context, actor domain.Actor) error {
 	if err := person(actor); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	busy := s.busy[actor.ID]
-	s.mu.Unlock()
-	if busy {
+	row, err := s.store.OpenChatConversation(ctx, actor.ID)
+	if store.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read the conversation: %w", err)
+	}
+	if state, _ := s.stateOf(row); state == StateWorking {
 		return domain.Conflict("the chat is still answering; wait for it, or stop it first")
 	}
 	if _, err := s.store.CloseChatConversation(ctx, actor.ID); err != nil {
@@ -711,8 +726,17 @@ func (s *Service) view(ctx context.Context, actor domain.Actor, row sqlcgen.Chat
 		msgs = append(msgs, m)
 	}
 	w := readWaiting(row.Waiting)
-	c := Conversation{ID: row.ID, Title: row.Title, CreatedAt: row.CreatedAt, ClosedAt: row.ClosedAt,
-		Items: items(msgs, w, func(call model.Block) *Preview { return s.preview(ctx, actor, call) })}
+	c := Conversation{ID: row.ID, Title: row.Title, CreatedAt: row.CreatedAt, ClosedAt: row.ClosedAt}
+	c.State, c.StateReason = s.stateOf(row)
+	c.Unseen = (c.State == StateFailed || c.State == StateStopped) && (row.SeenAt == nil || row.SeenAt.Before(row.UpdatedAt))
+	if a := s.running(row.ID); a != nil && c.State == StateWorking {
+		// What the answer has written so far comes from following it.
+		c.Running = &Running{Seq: a.seq()}
+		for len(msgs) > 0 && msgs[len(msgs)-1].Seq > a.base {
+			msgs = msgs[:len(msgs)-1]
+		}
+	}
+	c.Items = items(msgs, w, func(call model.Block) *Preview { return s.preview(ctx, actor, call) })
 	_, cut := fit(msgs)
 	c.Long = cut
 	return c, nil
@@ -722,6 +746,7 @@ func (s *Service) view(ctx context.Context, actor domain.Actor, row sqlcgen.Chat
 type stored struct {
 	model.Message
 	ID      uuid.UUID
+	Seq     int32
 	Model   string
 	Context *Context
 	Wrong   *Wrong
@@ -733,7 +758,7 @@ func fromRow(r sqlcgen.ChatMessage) (stored, error) {
 	if err := json.Unmarshal(r.Content, &blocks); err != nil {
 		return stored{}, fmt.Errorf("read a message: %w", err)
 	}
-	m := stored{Message: model.Message{Role: r.Role, Blocks: blocks}, ID: r.ID, Model: r.Model, At: r.CreatedAt}
+	m := stored{Message: model.Message{Role: r.Role, Blocks: blocks}, ID: r.ID, Seq: r.Seq, Model: r.Model, At: r.CreatedAt}
 	if len(r.Wrong) > 0 {
 		var w Wrong
 		if json.Unmarshal(r.Wrong, &w) == nil {

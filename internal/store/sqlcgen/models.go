@@ -577,13 +577,19 @@ type ChatBudget struct {
 }
 
 type ChatConversation struct {
-	ID        uuid.UUID
-	OwnerID   uuid.UUID
-	Title     string
-	Waiting   []byte
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	ClosedAt  *time.Time
+	ID            uuid.UUID
+	OwnerID       uuid.UUID
+	Title         string
+	Waiting       []byte
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	ClosedAt      *time.Time
+	State         string
+	StateReason   string
+	SeenAt        *time.Time
+	LeaseHolder   *string
+	LeaseUntil    *time.Time
+	StopRequested bool
 }
 
 type ChatGroup struct {

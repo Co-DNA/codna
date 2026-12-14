@@ -1,0 +1,76 @@
+# 0070 · Chat answers run on the server, a person keeps several sessions, and a session can start sub-sessions
+
+**Status:** Accepted · 2026-12-14, with Tornike's two decisions on the plan: the web app gets several
+conversations too, and sub-sessions change pages without asking by default. Amends
+[0050](0050-a-person-can-talk-to-codna-in-a-chat.md). Built in phases; **phase 1 is built**: answers run on
+the server, under a lease, and a window follows them again. Phases 2 to 4 are not.
+
+## Context
+
+The chat of [0050](0050-a-person-can-talk-to-codna-in-a-chat.md) runs an answer inside the HTTP request
+that sent the message. Close the window, put the laptop to sleep or lose the network, and the
+answer stops "by the person". One answer at a time per person was held by a lock in the server's
+memory, and one open conversation per person by a unique index.
+
+People want the chat to work like the tools they run agents in: start something, look elsewhere,
+come back to it finished; run several at once; and let one conversation hand pieces of a task to
+others and gather what they found. Terminal multiplexers built for AI agents get this right with
+three ideas: the server owns the sessions, every session reports one of a few states, and one view
+sorts them by what needs the person.
+
+## Decision
+
+1. **An answer runs on the server.** Sending a message, or deciding on a change, starts the answer
+   on a context of the server's own and follows it. Closing the request stops the following, not
+   the answer. Stop is a call of its own (`POST /api/chat/conversations/{id}/stop`).
+2. **A lease, not a lock.** The process running an answer holds a lease on its conversation in
+   Postgres (`lease_holder`, `lease_until`), renewed every ten seconds for thirty. A second answer in
+   the same conversation is refused while the lease holds; two servers never answer the same
+   conversation; an answer whose process went without finishing it reads as failed at once and is
+   marked so within a minute. Stop pressed at a server that does not run the answer is a flag the
+   holder sees as it renews.
+3. **A window follows an answer again.** Each event of an answer is numbered from 1, kept in memory
+   until the answer ends, and sent with its number as the server-sent event's id.
+   `GET /api/chat/conversations/{id}/stream?after=N` sends the events after N, then the rest as they
+   come. A window that opens mid-answer reads the conversation up to where the answer began
+   (`conversation.running` says one runs), then follows it from the first event.
+4. **Every conversation has a state:** idle, working, waiting (on the person's Do it / Don't),
+   failed or stopped, with a line saying why. Failed and stopped stay marked until the person has
+   looked (`POST …/seen`). A change of state is a live signal, `chat`, on the stream every open
+   page already has ([architecture](../architecture.md)), so pages and the desktop app
+   ask again without polling.
+5. **An answer runs at most 15 minutes,** tools included. A server shutting down stops the answers
+   it runs and they say CoDNA restarted.
+6. **Several sessions (phase 2).** "One conversation at a time" is replaced: a person keeps several
+   open conversations, in the web app and the desktop app, with a cap on how many answer at once.
+7. **Sub-sessions (phase 3).** A conversation can start another with a brief, a model, a spending
+   cap and a mode; the parent receives a short report when it ends, not the transcript. One level
+   deep. Its mode defaults to **write**: it changes pages as its person, with their grants, without a
+   Do it / Don't for each edit, and lists every page it wrote in its report (each kept in the page's
+   history, so it can be reverted). Sharing, deleting and sending anything outside CoDNA still wait
+   for the person, since a revert cannot undo them. The other modes: ask (every change waits, as
+   the chat does now), suggest (as [0060](0060-a-run-nobody-watches-changes-nothing-people-wrote.md))
+   and read.
+
+## Consequences
+
+- An answer finishes whether or not anyone is watching, and costs what it costs: a closed window no
+  longer saves money. Stop does.
+- The events of a running answer live in the memory of the process running it. A window whose
+  request lands on another server sees the conversation's state, and the full answer once it is
+  kept, but cannot stream it; with one server per instance, as today, this never happens.
+- Old clients keep working: the send and decide streams are unchanged but for a first `started`
+  event and numbered events. Closing them no longer stops the answer.
+- A previous binary running beside a new one during a deploy ignores the new columns and logs the
+  `chat` signal as one it does not know.
+- 0050's "every change asks first" still holds for a person's own conversations. It does not hold
+  for sub-sessions in write mode, which is the point of them.
+
+## Alternatives rejected
+
+- **Keep the answer in the request and reconnect to nothing.** The answer would still die with the
+  window, which is the problem.
+- **Keep every event in Postgres.** Durable streaming across servers, at the cost of a row per text
+  delta. The conversation's messages are kept anyway; the deltas matter only while someone watches.
+- **A job queue for answers.** A queue suits work nobody watches. An answer is watched most of the
+  time, and the lease gives the one thing a queue would add: no two servers on one conversation.

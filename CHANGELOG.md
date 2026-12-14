@@ -21,6 +21,9 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 
 ### Changed
 
+- A chat answer runs on the server: closing the window, sleeping the laptop or losing the network
+  no longer stops it, and a window that comes back follows it from where it was. Stop is a button
+  of its own. An answer runs at most 15 minutes, and one cut short by a restart says so (ADR 0070).
 - Someone a transcript is shared with can say who its speakers are, on the page or through their
   AI tool; before, only whoever added the recording could. Whoever added it is told in their
   inbox, and the page's history says who gave which name. A voice named that way is remembered for

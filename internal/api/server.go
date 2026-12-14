@@ -477,6 +477,11 @@ func (s *Server) routes() []route {
 		{"POST /api/chat/keeper/dismiss", content, s.handleChatKeeperDismiss},
 		{"POST /api/chat/keeper/proposals/{id}", content, s.handleDecideProposal},
 		{"GET /api/chat/conversations/{id}", content, s.handleChatConversation},
+		// An answer runs on the server (adr/0070): follow it again from
+		// an event, stop it, mark the conversation seen.
+		{"GET /api/chat/conversations/{id}/stream", content, s.handleChatStream},
+		{"POST /api/chat/conversations/{id}/stop", content, s.handleChatStop},
+		{"POST /api/chat/conversations/{id}/seen", content, s.handleChatSeen},
 		// One of the person's answers read aloud (adr/0054).
 		{"GET /api/chat/messages/{id}/speech", content, s.handleAnswerSpeech},
 		{"GET /api/chat/messages/{id}/speech/{n}", content, s.handleAnswerSpeechPiece},

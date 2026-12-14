@@ -134,7 +134,8 @@ link_suggestions ┘            'inbox user:<id>')          │ per process     
 - **The hub** holds one connection of its own, outside the pool, and wakes the streams of the people
   a signal is for: a group's members, looked up then, or every stream for Everyone, which has no
   member rows. A stream folds whatever arrives before it writes into one event per kind.
-- **The stream says only that something changed**, `access` or `inbox`, never what. The page asks
+- **The stream says only that something changed**, `access` or `inbox` (or `chat`, when an answer
+  of the person's chat starts, ends or waits on them: migration 00072), never what. The page asks
   the API again as its person, and the API decides what they may see, so nothing here can leak a
   document. It holds no database connection; it ends after fifteen minutes and the browser
   reconnects, which checks the session again.

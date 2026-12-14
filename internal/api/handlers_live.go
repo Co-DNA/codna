@@ -31,7 +31,8 @@ const (
 
 // handleLive streams, as server-sent events, that something this person can
 // see or something waiting on them has changed: `event: changed` with
-// {"what":"access"} or {"what":"inbox"}. Never what changed: the page asks
+// {"what":"access"}, {"what":"inbox"} or {"what":"chat"} (an answer of the
+// person's chat started, ended, or waits on them: docs/adr/0070). Never what changed: the page asks
 // the API again, as this person, and the API decides what they may see.
 //
 // With ?watch=<document id>, the page it has open, the stream also says

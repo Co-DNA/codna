@@ -571,6 +571,16 @@ func serve(ctx context.Context, args []string) error {
 	// The agents a person may ask (docs/adr/0051), through the same tools.
 	mcpSrv.SetAsking(chatService)
 
+	// Chat answers run on the server, not in the request that asked
+	// (docs/adr/0070). They stop with the signal, like the live streams,
+	// so the streams following them end and the drain below is quick; an
+	// answer cut short says CoDNA restarted.
+	answersDone := make(chan struct{})
+	go func() {
+		defer close(answersDone)
+		_ = chatService.RunAnswers(ctx)
+	}()
+
 	// Each person's chat learns into their memory each night (docs/adr/0052).
 	// Safe on every replica: each person's night is claimed before it runs.
 	nightsDone := make(chan struct{})
@@ -758,7 +768,7 @@ func serve(ctx context.Context, args []string) error {
 	stopWorker()
 	for name, done := range map[string]chan struct{}{
 		"outbox worker": workerDone, "automation scheduler": schedulerDone,
-		"maintenance": maintenanceDone, "live updates": liveDone, "import worker": importsDone, "media importer": mediaImportsDone, "recording worker": recordingsDone, "teams importer": teamsDone, "question sweeper": sweeperDone, "chat memory nights": nightsDone, "page embedding": embeddingDone,
+		"maintenance": maintenanceDone, "live updates": liveDone, "import worker": importsDone, "media importer": mediaImportsDone, "recording worker": recordingsDone, "teams importer": teamsDone, "question sweeper": sweeperDone, "chat memory nights": nightsDone, "chat answers": answersDone, "page embedding": embeddingDone,
 	} {
 		select {
 		case <-done:

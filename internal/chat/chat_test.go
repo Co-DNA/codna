@@ -65,6 +65,10 @@ type provider struct {
 	mu      sync.Mutex
 	scripts [][]string
 	sent    []map[string]any
+	// gate, when set, holds each answer after its first three events, until
+	// it is closed or the call is given up; begun hears of each one held.
+	gate  chan struct{}
+	begun chan struct{}
 }
 
 func (p *provider) serve(t *testing.T) *httptest.Server {
@@ -85,7 +89,21 @@ func (p *provider) serve(t *testing.T) *httptest.Server {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		for _, e := range script {
+		p.mu.Lock()
+		gate, begun := p.gate, p.begun
+		p.mu.Unlock()
+		for i, e := range script {
+			if i == 3 && gate != nil {
+				w.(http.Flusher).Flush()
+				if begun != nil {
+					begun <- struct{}{}
+				}
+				select {
+				case <-gate:
+				case <-r.Context().Done():
+					return
+				}
+			}
 			_, _ = io.WriteString(w, "data: "+e+"\n\n")
 		}
 	}))
@@ -274,7 +292,15 @@ func person(t *testing.T, name string) domain.Actor {
 // events collects what a message streamed.
 type events []chat.Event
 
-func (e *events) emit(ev chat.Event) { *e = append(*e, ev) }
+// emit keeps what the answer streams after it started: which conversation
+// it runs in, and each event's number, are tested on their own.
+func (e *events) emit(ev chat.Event) {
+	if ev.Type == chat.EventStarted {
+		return
+	}
+	ev.Seq = 0
+	*e = append(*e, ev)
+}
 
 func (e events) kinds() string {
 	var out []string

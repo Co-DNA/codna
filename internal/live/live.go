@@ -64,11 +64,14 @@ const (
 	// thread opened, answered, resolved or deleted. Heard only by streams
 	// watching it.
 	Comments = "comments"
+	// Chat is the person's own chat (docs/adr/0070): an answer started,
+	// ended, waiting on them, failed or stopped, or a conversation closed.
+	Chat = "chat"
 )
 
 // kinds is every What, in the order a page hears them. A Subscription keeps
 // what is pending as one bit per kind, by its index here.
-var kinds = []string{Access, Inbox, Document, State, Sources, SourceState, Comments}
+var kinds = []string{Access, Inbox, Document, State, Sources, SourceState, Comments, Chat}
 
 // Hub fans signals from Postgres out to the streams of the people they are
 // for.
@@ -233,7 +236,7 @@ type Subscription struct {
 	// wake has room for one: however many signals arrive before the stream
 	// looks, it looks once and finds them all in pending.
 	wake    chan struct{}
-	pending uint8 // one bit per kind; under hub.mu
+	pending uint16 // one bit per kind; under hub.mu
 }
 
 // Subscribe starts listening for one person. Close it when the stream ends.
@@ -417,8 +420,8 @@ func (h *Hub) signalAll(what ...string) {
 	}
 }
 
-func bitsOf(what ...string) uint8 {
-	var bits uint8
+func bitsOf(what ...string) uint16 {
+	var bits uint16
 	for _, w := range what {
 		bits |= 1 << slices.Index(kinds, w)
 	}
@@ -428,7 +431,7 @@ func bitsOf(what ...string) uint8 {
 // mark records what changed and wakes the stream, under hub.mu. A stream
 // that takes between two marks can find the wake-up of the second with
 // nothing left to take; it looks, finds nothing, and waits again.
-func (s *Subscription) mark(bits uint8) {
+func (s *Subscription) mark(bits uint16) {
 	s.pending |= bits
 	select {
 	case s.wake <- struct{}{}:

@@ -42,7 +42,8 @@ missing is a place to talk, tools for the model to act with, and budgets that di
 
 - **Every person has a Chat page** in CoDNA's web UI, near the top of the sidebar, and usable on a
   phone. The instance's name heads it, so staff see it as their company's AI.
-- **One conversation at a time.** The person writes, and the answer appears as it is written.
+- **One conversation at a time.** (Amended by [0070](0070-chat-answers-run-on-the-server-and-a-person-keeps-several-sessions.md):
+  answers run on the server, and a person will keep several conversations.) The person writes, and the answer appears as it is written.
   **Start over** closes the conversation and opens an empty one. Closed conversations stay readable
   by their person in a list below; they cannot be continued.
 - **Answers come in the language the person writes in.** The page's own words are in English and

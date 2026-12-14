@@ -20,69 +20,96 @@ import (
 
 // The kinds of event a message streams to the page.
 const (
+	EventStarted = "started" // Conversation: the answer began, in this conversation
 	EventText    = "text"    // Text: what the model wrote, as it comes
 	EventTool    = "tool"    // Tool: a call starting, or how it went
 	EventConfirm = "confirm" // Tool: a call that waits for the person
 	EventWaiting = "waiting" // the turn waits for the person to decide
 	EventDone    = "done"    // Budget: the answer is complete
-	EventStopped = "stopped" // Reason: stopped before the end, by a budget or a limit
+	EventStopped = "stopped" // Reason: stopped before the end, by the person, a budget or a limit
 	EventFailed  = "failed"  // Reason: the model or a call failed
 )
 
-// Event is one thing a message streams to the page.
+// Event is one thing a message streams to the page. Seq numbers the events
+// of one answer from 1, so a window that comes back can follow it from the
+// last it had (docs/adr/0070).
 type Event struct {
-	Type   string    `json:"type"`
-	Text   string    `json:"text,omitempty"`
-	Tool   *ToolView `json:"tool,omitempty"`
-	Reason string    `json:"reason,omitempty"`
-	Budget *Budget   `json:"budget,omitempty"`
+	Type         string     `json:"type"`
+	Seq          int        `json:"seq,omitempty"`
+	Conversation *uuid.UUID `json:"conversation,omitempty"`
+	Text         string     `json:"text,omitempty"`
+	Tool         *ToolView  `json:"tool,omitempty"`
+	Reason       string     `json:"reason,omitempty"`
+	Budget       *Budget    `json:"budget,omitempty"`
 }
 
 // Send adds the person's message to their open conversation, opening one if
-// there is none, and runs the chat until it answers, stops, or waits for the
-// person to decide on a change. Events go to emit as they happen.
+// there is none, starts the answer on the server and follows it until it
+// answers, stops, or waits for the person to decide on a change. Events go
+// to emit as they happen. When ctx ends, the following stops; the answer
+// goes on (docs/adr/0070).
 func (s *Service) Send(ctx context.Context, actor domain.Actor, text, ref string, where *Context, emit func(Event)) error {
-	if err := person(actor); err != nil {
+	a, err := s.StartSend(ctx, actor, text, ref, where)
+	if err != nil {
 		return err
+	}
+	return s.follow(ctx, a.answer, 0, emit)
+}
+
+// Started is an answer started on the server, to follow.
+type Started struct {
+	Conversation uuid.UUID
+	answer       *answer
+}
+
+// StartSend adds the person's message to their open conversation, opening
+// one if there is none, and starts the answer on the server.
+func (s *Service) StartSend(ctx context.Context, actor domain.Actor, text, ref string, where *Context) (Started, error) {
+	if err := person(actor); err != nil {
+		return Started{}, err
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return domain.Invalid("write something to send")
+		return Started{}, domain.Invalid("write something to send")
 	}
 	if len([]rune(text)) > MaxMessage {
-		return domain.Invalid("a message is at most %d characters", MaxMessage)
+		return Started{}, domain.Invalid("a message is at most %d characters", MaxMessage)
 	}
 	ref, price, err := s.ready(ctx, actor, ref)
 	if err != nil {
-		return err
+		return Started{}, err
 	}
 	// The nightly run learns from those who chat (docs/adr/0052).
 	if _, err := s.memoryRow(ctx, actor.ID); err != nil {
-		return err
+		return Started{}, err
 	}
-	done, err := s.claim(actor.ID)
-	if err != nil {
-		return err
-	}
-	defer done()
-
 	conv, err := s.store.CreateChatConversation(ctx, sqlcgen.CreateChatConversationParams{ID: uuid.Must(uuid.NewV7()), OwnerID: actor.ID})
 	if err != nil {
-		return fmt.Errorf("open a conversation: %w", err)
+		return Started{}, fmt.Errorf("open a conversation: %w", err)
 	}
-	count := 0
+	if err := s.claim(ctx, conv.ID); err != nil {
+		return Started{}, err
+	}
 	if w := readWaiting(conv.Waiting); w != nil {
 		// The person wrote instead of deciding: what waited is not done.
 		if err := s.finishWaiting(ctx, conv.ID, w, unansweredText); err != nil {
-			return err
+			s.release(conv.ID, StateWaiting)
+			return Started{}, err
 		}
 	}
 	where = s.resolve(ctx, actor, where)
-	if err := s.addWith(ctx, conv.ID, "user", "", []model.Block{{Type: model.BlockText, Text: text}}, where); err != nil {
-		return err
+	base, err := addMessage(ctx, s.store.Queries, conv.ID, "user", "", []model.Block{{Type: model.BlockText, Text: text}}, where)
+	if err != nil {
+		s.release(conv.ID, StateIdle)
+		return Started{}, err
 	}
 	_ = s.store.SetChatConversationTitle(ctx, sqlcgen.SetChatConversationTitleParams{ID: conv.ID, Title: domain.CutText(oneLine(text), 80)})
-	return s.run(ctx, actor, conv.ID, ref, price, count, emit)
+	a := s.launch(actor.ID, conv.ID, base, func(ctx context.Context, emit func(Event)) error {
+		id := conv.ID
+		emit(Event{Type: EventStarted, Conversation: &id})
+		return s.run(ctx, actor, conv.ID, ref, price, 0, emit)
+	})
+	return Started{Conversation: conv.ID, answer: a}, nil
 }
 
 // Decision is what the person decided about a call that waited: do it, or
@@ -92,30 +119,62 @@ type Decision struct {
 	Do bool   `json:"do"`
 }
 
-// Decide carries out what the person decided about the calls that wait:
-// each one they said Do it to runs, as them, and the rest answer the model
-// that they said no. Once every call of the turn is decided, the chat goes
-// on.
+// Decide carries out what the person decided about the calls that wait, on
+// the server, and follows what comes of it: each one they said Do it to
+// runs, as them, and the rest answer the model that they said no. Once every
+// call of the turn is decided, the chat goes on.
 func (s *Service) Decide(ctx context.Context, actor domain.Actor, decisions []Decision, emit func(Event)) error {
-	if err := person(actor); err != nil {
-		return err
-	}
-	done, err := s.claim(actor.ID)
+	a, err := s.StartDecide(ctx, actor, decisions)
 	if err != nil {
 		return err
 	}
-	defer done()
+	return s.follow(ctx, a.answer, 0, emit)
+}
+
+// StartDecide starts carrying out what the person decided, on the server.
+func (s *Service) StartDecide(ctx context.Context, actor domain.Actor, decisions []Decision) (Started, error) {
+	if err := person(actor); err != nil {
+		return Started{}, err
+	}
 	conv, err := s.store.OpenChatConversation(ctx, actor.ID)
 	if store.IsNotFound(err) {
-		return domain.Invalid("nothing waits for you to decide")
+		return Started{}, domain.Invalid("nothing waits for you to decide")
 	}
 	if err != nil {
-		return fmt.Errorf("read the conversation: %w", err)
+		return Started{}, fmt.Errorf("read the conversation: %w", err)
+	}
+	if readWaiting(conv.Waiting) == nil {
+		return Started{}, domain.Invalid("nothing waits for you to decide")
+	}
+	if err := s.claim(ctx, conv.ID); err != nil {
+		return Started{}, err
+	}
+	// Read again now that it is held: another tab may have decided first.
+	conv, err = s.store.GetChatConversation(ctx, sqlcgen.GetChatConversationParams{ID: conv.ID, OwnerID: actor.ID})
+	if err != nil {
+		s.release(conv.ID, StateIdle)
+		return Started{}, fmt.Errorf("read the conversation: %w", err)
 	}
 	w := readWaiting(conv.Waiting)
 	if w == nil {
-		return domain.Invalid("nothing waits for you to decide")
+		s.release(conv.ID, StateIdle)
+		return Started{}, domain.Invalid("nothing waits for you to decide")
 	}
+	base, err := s.store.LastChatMessageSeq(ctx, conv.ID)
+	if err != nil {
+		s.release(conv.ID, StateWaiting)
+		return Started{}, fmt.Errorf("read the conversation: %w", err)
+	}
+	a := s.launch(actor.ID, conv.ID, base, func(ctx context.Context, emit func(Event)) error {
+		id := conv.ID
+		emit(Event{Type: EventStarted, Conversation: &id})
+		return s.decide(ctx, actor, conv.ID, w, decisions, emit)
+	})
+	return Started{Conversation: conv.ID, answer: a}, nil
+}
+
+// decide is the answer that carries out a decision.
+func (s *Service) decide(ctx context.Context, actor domain.Actor, convID uuid.UUID, w *waiting, decisions []Decision, emit func(Event)) error {
 	ref, price, err := s.ready(ctx, actor, w.Model)
 	if err != nil {
 		// The model went or the budget is spent: the decision still holds
@@ -123,7 +182,7 @@ func (s *Service) Decide(ctx context.Context, actor domain.Actor, decisions []De
 		ref = ""
 	}
 
-	session, err := s.tools.Session(ctx, actor, "chat:"+conv.ID.String())
+	session, err := s.tools.Session(ctx, actor, "chat:"+convID.String())
 	if err != nil {
 		return fmt.Errorf("reach CoDNA's tools: %w", err)
 	}
@@ -153,25 +212,28 @@ func (s *Service) Decide(ctx context.Context, actor domain.Actor, decisions []De
 			emit(Event{Type: EventTool, Tool: &ToolView{ID: call.ID, Name: call.Name, Sentence: Describe(call.Name, call.Input), Asks: true, State: ToolDeclined}})
 		}
 	}
+	// What was decided is kept whatever happens next: a call that ran is
+	// not run again.
+	ctx2 := context.WithoutCancel(ctx)
 	if len(w.Results) < len(w.Calls) {
 		raw, _ := json.Marshal(w)
-		if err := s.store.SetChatConversationWaiting(ctx, sqlcgen.SetChatConversationWaitingParams{ID: conv.ID, Waiting: raw}); err != nil {
+		if err := s.store.SetChatConversationWaiting(ctx2, sqlcgen.SetChatConversationWaitingParams{ID: convID, Waiting: raw}); err != nil {
 			return err
 		}
 		s.finish(ctx, use.ID, "waiting", "")
 		emit(Event{Type: EventWaiting})
 		return nil
 	}
-	if err := s.finishWaiting(ctx, conv.ID, w, ""); err != nil {
+	if err := s.finishWaiting(ctx2, convID, w, ""); err != nil {
 		return err
 	}
 	s.finish(ctx, use.ID, "done", "")
 	if ref == "" {
-		b, _ := s.budgetOf(ctx, actor.ID)
+		b, _ := s.budgetOf(ctx2, actor.ID)
 		emit(Event{Type: EventDone, Budget: &b})
 		return nil
 	}
-	return s.run(ctx, actor, conv.ID, ref, price, w.Count, emit)
+	return s.run(ctx, actor, convID, ref, price, w.Count, emit)
 }
 
 // finishWaiting writes the waiting turn's results, every call answered:
@@ -186,7 +248,7 @@ func (s *Service) finishWaiting(ctx context.Context, convID uuid.UUID, w *waitin
 		results = append(results, r)
 	}
 	return s.store.Tx(ctx, func(q *sqlcgen.Queries) error {
-		if err := addMessage(ctx, q, convID, "user", "", results, nil); err != nil {
+		if _, err := addMessage(ctx, q, convID, "user", "", results, nil); err != nil {
 			return err
 		}
 		return q.SetChatConversationWaiting(ctx, sqlcgen.SetChatConversationWaitingParams{ID: convID})
@@ -224,21 +286,6 @@ func (s *Service) ready(ctx context.Context, actor domain.Actor, ref string) (st
 	return ref, st.Prices[ref], nil
 }
 
-// claim marks the person's chat as answering, or says it already is.
-func (s *Service) claim(id uuid.UUID) (func(), error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.busy[id] {
-		return nil, domain.Conflict("your chat is still answering; wait for it, or stop it first")
-	}
-	s.busy[id] = true
-	return func() {
-		s.mu.Lock()
-		delete(s.busy, id)
-		s.mu.Unlock()
-	}, nil
-}
-
 // run is the loop: the model is called with the conversation so far, the
 // tools it calls that only read run at once, and the turn goes on until the
 // model answers without calling a tool. A call that changes something stops
@@ -264,7 +311,18 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 		specs = append(specs, memorySpecs()...)
 	}
 
+	stopped := func() error {
+		reason := stopReason(ctx)
+		kept := context.WithoutCancel(ctx)
+		s.finish(kept, use.ID, "stopped", reason)
+		b, _ := s.budgetOf(kept, actor.ID)
+		emit(Event{Type: EventStopped, Reason: reason, Budget: &b})
+		return nil
+	}
 	for {
+		if ctx.Err() != nil {
+			return stopped()
+		}
 		st, err := s.models.Settings(ctx)
 		if err != nil {
 			return err
@@ -299,8 +357,7 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 		}
 		if err != nil {
 			if ctx.Err() != nil {
-				s.finish(context.WithoutCancel(ctx), use.ID, "stopped", "stopped by the person")
-				return nil
+				return stopped()
 			}
 			reason := "The model could not answer."
 			if ce != nil {
@@ -373,16 +430,19 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 			}
 		}
 		w.Count = count
+		// What the calls answered is kept even when the answer was stopped
+		// meanwhile: the model's next turn must find a result for each.
+		kept := context.WithoutCancel(ctx)
 		if asked {
 			raw, _ := json.Marshal(w)
-			if err := s.store.SetChatConversationWaiting(ctx, sqlcgen.SetChatConversationWaitingParams{ID: convID, Waiting: raw}); err != nil {
+			if err := s.store.SetChatConversationWaiting(kept, sqlcgen.SetChatConversationWaitingParams{ID: convID, Waiting: raw}); err != nil {
 				return err
 			}
 			s.finish(ctx, use.ID, "waiting", "")
 			emit(Event{Type: EventWaiting})
 			return nil
 		}
-		if err := s.finishWaiting(ctx, convID, w, ""); err != nil {
+		if err := s.finishWaiting(kept, convID, w, ""); err != nil {
 			return err
 		}
 	}
@@ -552,30 +612,27 @@ func plain(msgs []stored) []model.Message {
 }
 
 // add keeps a message.
-func (s *Service) add(ctx context.Context, convID uuid.UUID, role, ref string, blocks []model.Block) (struct{}, error) {
-	return struct{}{}, addMessage(ctx, s.store.Queries, convID, role, ref, blocks, nil)
+func (s *Service) add(ctx context.Context, convID uuid.UUID, role, ref string, blocks []model.Block) (int32, error) {
+	return addMessage(ctx, s.store.Queries, convID, role, ref, blocks, nil)
 }
 
-// addWith keeps a person's message with what they were looking at.
-func (s *Service) addWith(ctx context.Context, convID uuid.UUID, role, ref string, blocks []model.Block, where *Context) error {
-	return addMessage(ctx, s.store.Queries, convID, role, ref, blocks, where)
-}
-
-func addMessage(ctx context.Context, q *sqlcgen.Queries, convID uuid.UUID, role, ref string, blocks []model.Block, where *Context) error {
+// addMessage keeps a message, and answers its place in the conversation.
+func addMessage(ctx context.Context, q *sqlcgen.Queries, convID uuid.UUID, role, ref string, blocks []model.Block, where *Context) (int32, error) {
 	raw, err := json.Marshal(blocks)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var cx []byte
 	if !where.empty() {
 		cx, _ = json.Marshal(where)
 	}
-	if _, err := q.AddChatMessage(ctx, sqlcgen.AddChatMessageParams{
+	row, err := q.AddChatMessage(ctx, sqlcgen.AddChatMessageParams{
 		ID: uuid.Must(uuid.NewV7()), ConversationID: convID, Role: role, Content: raw, Model: ref, Context: cx,
-	}); err != nil {
-		return fmt.Errorf("keep a message: %w", err)
+	})
+	if err != nil {
+		return 0, fmt.Errorf("keep a message: %w", err)
 	}
-	return nil
+	return row.Seq, nil
 }
 
 // resolve is what the person was looking at, as they may see it: the page

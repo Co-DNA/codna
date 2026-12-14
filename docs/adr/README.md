@@ -75,5 +75,6 @@ person to question a decision deserves to know it was already considered.
 | [0067](0067-a-transcripts-speakers-can-be-named.md) | Someone who can read a transcript names its speakers, in the web UI or through their AI tool, and whoever added the recording is told; the named voice is remembered for the one who named it and named in their later recordings | Accepted |
 | [0068](0068-codex-files-a-note-of-each-session-through-the-persons-own-hooks.md) | Codex files a note of each session through the person's own hooks, and a session is noted in the CoDNA of its folder | Prototype; not served by an instance |
 | [0069](0069-a-desktop-app-signs-in-through-the-browser.md) | A desktop app signs in through the person's browser, single sign-on included, and gets a session of its own | Proposed |
+| [0070](0070-chat-answers-run-on-the-server-and-a-person-keeps-several-sessions.md) | Chat answers run on the server, a person keeps several sessions, and a session can start sub-sessions that change pages without asking | Accepted; phase 1 built: answers run on the server, under a lease, and a window follows them again |
 
 Format: Context · Decision · Consequences · Alternatives rejected.

@@ -34,7 +34,11 @@ func (f chatTools) Session(ctx context.Context, _ domain.Actor, _ string) (*mcp.
 func (c *client) stream(path string, body any) (int, []string, []map[string]any) {
 	c.t.Helper()
 	raw, _ := json.Marshal(body)
-	req, _ := http.NewRequest("POST", srv.URL+path, bytes.NewReader(raw))
+	method := "POST"
+	if body == nil {
+		method = "GET"
+	}
+	req, _ := http.NewRequest(method, srv.URL+path, bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -119,8 +123,23 @@ func TestAPersonChatsAndManagementSetsTheBudget(t *testing.T) {
 	}
 
 	status, names, data := dana.stream("/api/chat/messages", map[string]any{"text": "Hello"})
-	if status != http.StatusOK || strings.Join(names, " ") != "text done" || data[0]["text"] != "Hello, Dana." {
+	if status != http.StatusOK || strings.Join(names, " ") != "started text done" || data[1]["text"] != "Hello, Dana." ||
+		data[0]["seq"] != float64(1) || data[2]["seq"] != float64(3) {
 		t.Errorf("streamed %d %v %v", status, names, data)
+	}
+	// The answer ran on the server (adr/0070): its conversation's stream
+	// follows it again, and ends at once now it has ended.
+	conv, _ := data[0]["conversation"].(string)
+	if status, names, _ := dana.stream("/api/chat/conversations/"+conv+"/stream?after=0", nil); status != http.StatusOK || len(names) != 0 {
+		t.Errorf("following an ended answer: %d %v", status, names)
+	}
+	if status, _ := dana.do("GET", "/api/chat/conversations/"+conv+"/stream?after=x", nil); status != http.StatusBadRequest {
+		t.Errorf("following from nowhere: %d", status)
+	}
+	for _, call := range []string{"stop", "seen"} {
+		if status, _ := dana.do("POST", "/api/chat/conversations/"+conv+"/"+call, nil); status != http.StatusNoContent {
+			t.Errorf("%s: %d", call, status)
+		}
 	}
 	_, names, data = dana.stream("/api/chat/messages", map[string]any{"text": "  "})
 	if strings.Join(names, " ") != "failed" || data[0]["code"] != "invalid" {
@@ -185,5 +204,13 @@ func TestAPersonChatsAndManagementSetsTheBudget(t *testing.T) {
 	erin := personClient(t, "erin@acme.test", "Erin")
 	if status, _ := erin.do("GET", "/api/chat/conversations/"+id, nil); status != http.StatusNotFound {
 		t.Errorf("erin read dana's conversation: %d", status)
+	}
+	for _, call := range []string{"stop", "seen"} {
+		if status, _ := erin.do("POST", "/api/chat/conversations/"+id+"/"+call, nil); status != http.StatusNotFound {
+			t.Errorf("erin's %s on dana's conversation: %d", call, status)
+		}
+	}
+	if _, names, data := erin.stream("/api/chat/conversations/"+id+"/stream", nil); strings.Join(names, " ") != "failed" || data[0]["code"] != "not_found" {
+		t.Errorf("erin followed dana's conversation: %v %v", names, data)
 	}
 }

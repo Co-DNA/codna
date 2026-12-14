@@ -140,3 +140,50 @@ ON CONFLICT (group_id) DO UPDATE SET model = EXCLUDED.model, budget_cents = EXCL
 
 -- name: DeleteChatGroup :execrows
 DELETE FROM chat_groups WHERE group_id = $1;
+
+/* An answer runs on the server, under a lease (docs/adr/0070). */
+
+-- Takes a conversation for an answer: only when no answer runs in it, or the
+-- one that did has lost its lease.
+-- name: ClaimChatRun :one
+UPDATE chat_conversations SET
+    state = 'working', state_reason = '', stop_requested = false,
+    lease_holder = sqlc.arg(holder)::text, lease_until = now() + make_interval(secs => sqlc.arg(lease_seconds)::int),
+    updated_at = now()
+WHERE id = sqlc.arg(id) AND closed_at IS NULL
+  AND (state <> 'working' OR lease_until IS NULL OR lease_until < now())
+RETURNING *;
+
+-- Keeps the lease while the answer runs, and says whether Stop was pressed
+-- meanwhile. No row: the lease went to another process.
+-- name: RenewChatRun :one
+UPDATE chat_conversations SET lease_until = now() + make_interval(secs => sqlc.arg(lease_seconds)::int)
+WHERE id = sqlc.arg(id) AND lease_holder = sqlc.arg(holder)::text AND state = 'working'
+RETURNING stop_requested;
+
+-- Ends an answer: the state it ended in, and why.
+-- name: FinishChatRun :exec
+UPDATE chat_conversations SET
+    state = sqlc.arg(state), state_reason = sqlc.arg(reason),
+    lease_holder = NULL, lease_until = NULL, stop_requested = false, updated_at = now()
+WHERE id = sqlc.arg(id) AND lease_holder = sqlc.arg(holder)::text;
+
+-- Stop pressed on an answer this process does not run.
+-- name: RequestChatStop :execrows
+UPDATE chat_conversations SET stop_requested = true
+WHERE id = sqlc.arg(id) AND owner_id = sqlc.arg(owner_id) AND state = 'working';
+
+-- name: SeeChatConversation :execrows
+UPDATE chat_conversations SET seen_at = now()
+WHERE id = sqlc.arg(id) AND owner_id = sqlc.arg(owner_id);
+
+-- Answers whose process went without finishing them: a restart, a crash.
+-- name: FailLostChatRuns :execrows
+UPDATE chat_conversations SET
+    state = 'failed', state_reason = sqlc.arg(reason),
+    lease_holder = NULL, lease_until = NULL, stop_requested = false, updated_at = now()
+WHERE state = 'working' AND lease_until < now();
+
+-- The place of a conversation's last message, 0 when it has none.
+-- name: LastChatMessageSeq :one
+SELECT coalesce(max(seq), 0)::int FROM chat_messages WHERE conversation_id = $1;

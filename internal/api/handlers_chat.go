@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -17,7 +19,9 @@ import (
 // A person's chat (adr/0050). Sending a message, and deciding on a change
 // the chat asked about, answer as server-sent events: what the model writes
 // as it comes, each tool call as it starts and how it went, and how the
-// answer ended. Management sets budgets and sees what each person spent,
+// answer ended. The answer runs on the server (adr/0070): closing the
+// stream stops following it, not the answer, and the conversation's own
+// stream follows it again from the last event a window had. Management sets budgets and sees what each person spent,
 // never what anyone wrote.
 
 // chatHeartbeat keeps a stream open through proxies while the model thinks
@@ -129,9 +133,11 @@ func (s *Server) handleChatDecide(w http.ResponseWriter, r *http.Request) {
 }
 
 // chatStream answers with server-sent events, one per chat event, opened at
-// once so the page sees it start. A refusal is the stream's last event,
-// `failed`, with the code and message the API would have answered with.
-// Closing the request stops the chat, as Stop on the page does.
+// once so the page sees it start. Each event of an answer carries its number
+// as the event's id, for following it again from there. A refusal is the
+// stream's last event, `failed`, with the code and message the API would
+// have answered with. Closing the request stops the following; the answer
+// goes on until it ends, or is stopped.
 func (s *Server) chatStream(w http.ResponseWriter, r *http.Request, run func(emit func(chat.Event)) error) {
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
@@ -140,11 +146,15 @@ func (s *Server) chatStream(w http.ResponseWriter, r *http.Request, run func(emi
 	w.WriteHeader(http.StatusOK)
 	rc := http.NewResponseController(w)
 	var mu sync.Mutex
-	send := func(event string, body any) {
+	send := func(event string, seq int, body any) {
 		raw, _ := json.Marshal(body)
 		mu.Lock()
 		defer mu.Unlock()
-		if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, raw); err == nil {
+		id := ""
+		if seq > 0 {
+			id = fmt.Sprintf("id: %d\n", seq)
+		}
+		if _, err := fmt.Fprintf(w, "%sevent: %s\ndata: %s\n\n", id, event, raw); err == nil {
 			_ = rc.Flush()
 		}
 	}
@@ -174,14 +184,74 @@ func (s *Server) chatStream(w http.ResponseWriter, r *http.Request, run func(emi
 		}
 	}()
 
-	err := run(func(ev chat.Event) { send(ev.Type, ev) })
+	err := run(func(ev chat.Event) { send(ev.Type, ev.Seq, ev) })
 	if err != nil {
 		status, code, message := classify(err)
 		if status >= 500 {
 			s.log.Error("chat failed", "request_id", RequestIDFrom(r.Context()), "error", err)
 		}
-		send(chat.EventFailed, map[string]any{"type": chat.EventFailed, "code": code, "reason": message})
+		send(chat.EventFailed, 0, map[string]any{"type": chat.EventFailed, "code": code, "reason": message})
 	}
+}
+
+// handleChatStream follows the answer running in one of the person's
+// conversations (adr/0070), from the event after ?after=N (or the browser's
+// Last-Event-ID), until it ends. It ends at once when no answer runs there
+// in this server: the conversation as kept says how the last one went.
+func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
+	if s.chat == nil {
+		s.fail(w, r, domain.ErrNotFound)
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, domain.DeniedRead("conversation"))
+		return
+	}
+	after := 0
+	raw := r.URL.Query().Get("after")
+	if raw == "" {
+		raw = r.Header.Get("Last-Event-ID")
+	}
+	if raw != "" {
+		if after, err = strconv.Atoi(raw); err != nil || after < 0 {
+			s.fail(w, r, domain.Invalid("after is the number of the last event you have"))
+			return
+		}
+	}
+	actor := ActorFrom(r.Context())
+	s.chatStream(w, r, func(emit func(chat.Event)) error {
+		return s.chat.Follow(r.Context(), actor, id, after, emit)
+	})
+}
+
+// handleChatStop stops the answer running in one of the person's
+// conversations; its stream ends with `stopped`.
+func (s *Server) handleChatStop(w http.ResponseWriter, r *http.Request) {
+	s.chatConversationCall(w, r, s.chat.Stop)
+}
+
+// handleChatSeen marks one of the person's conversations as looked at: a
+// failed or stopped answer is no longer new.
+func (s *Server) handleChatSeen(w http.ResponseWriter, r *http.Request) {
+	s.chatConversationCall(w, r, s.chat.Seen)
+}
+
+func (s *Server) chatConversationCall(w http.ResponseWriter, r *http.Request, call func(context.Context, domain.Actor, uuid.UUID) error) {
+	if s.chat == nil {
+		s.fail(w, r, domain.ErrNotFound)
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, domain.DeniedRead("conversation"))
+		return
+	}
+	if err := call(r.Context(), ActorFrom(r.Context()), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 /* ----------------------------------------------------------- keeper -- */

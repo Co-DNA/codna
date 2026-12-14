@@ -325,14 +325,27 @@ console sets both on the instance's Models tab.
 | `POST /api/chat/memory/undo` | Restores the memory page to before the last night |
 | `POST /api/chat/memory/dismiss` | Puts the morning's note away |
 | `GET /api/chat/conversations/{id}` | One of the person's closed conversations |
+| `GET /api/chat/conversations/{id}/stream?after=N` | Follows the answer running in one of the person's conversations, from the event after N (or the `Last-Event-ID` header); ends at once when none runs |
+| `POST /api/chat/conversations/{id}/stop` | Stops the answer running in it |
+| `POST /api/chat/conversations/{id}/seen` | Marks it looked at: a failed or stopped answer is no longer new |
 | `GET /api/chat/messages/{id}/speech` | How one of the person's answers reads aloud: `{"pieces", "characters", "language"}` ([Speech](speech.md)) |
 | `GET /api/chat/messages/{id}/speech/{n}` | Piece `n` of it, from 0, as audio |
 
-Sending and deciding answer as server-sent events, one per thing that happens: `text` (what the
-model writes, as it comes), `tool` (a call starting, and how it went), `confirm` (a call that waits
-for the person), then one of `waiting`, `done`, `stopped` or `failed`. A refusal, such as a spent
-budget, arrives as `failed` with the code the API would answer with. Closing the request stops the
-chat.
+Sending and deciding answer as server-sent events, one per thing that happens: `started` (which
+conversation the answer runs in), `text` (what the model writes, as it comes), `tool` (a call
+starting, and how it went), `confirm` (a call that waits for the person), then one of `waiting`,
+`done`, `stopped` or `failed`. A refusal, such as a spent budget, arrives as `failed` with the code
+the API would answer with.
+
+The answer runs on the server ([0070](adr/0070-chat-answers-run-on-the-server-and-a-person-keeps-several-sessions.md)).
+Closing the request stops following it, not the answer: it finishes, and is kept, whether or not
+anyone watches. Each event carries its number, `seq`, also sent as the event's id. A window that
+comes back reads `GET /api/chat`: while an answer runs, `conversation.running` is set and the items
+end at the person's message, and the conversation's stream from `after=0` draws the rest. The
+conversation's `state` is `idle`, `working`, `waiting`, `failed` or `stopped`, with `state_reason`,
+and `unseen` until the person has looked at a failed or stopped one. A change of state is heard on
+the live stream as `{"what":"chat"}`. An answer runs at most 15 minutes; a server that restarts
+stops the answers it runs, and they say so.
 
 To try the chat locally without a key that costs money, point a provider at a fake with
 `CODNA_MODEL_URLS` ([settings](reference/settings.md)), in development only.

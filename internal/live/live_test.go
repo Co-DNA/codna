@@ -245,6 +245,34 @@ func TestANotificationReachesItsRecipient(t *testing.T) {
 	})
 }
 
+// A chat answer's state reaches its person (docs/adr/0070): starting,
+// ending, waiting on them; a write that leaves the state alone says nothing.
+func TestAChatAnswersStateReachesItsPerson(t *testing.T) {
+	hub := start(t)
+	dana, ana := person(t, "dana"), person(t, "ana")
+	toDana, toAna := hub.Subscribe(dana.ID), hub.Subscribe(ana.ID)
+	defer toDana.Close()
+	defer toAna.Close()
+
+	conv, err := st.CreateChatConversation(ctx(), sqlcgen.CreateChatConversationParams{ID: domain.NewID(), OwnerID: dana.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ClaimChatRun(ctx(), sqlcgen.ClaimChatRunParams{ID: conv.ID, Holder: "test", LeaseSeconds: 30}); err != nil {
+		t.Fatal(err)
+	}
+	hears(t, toDana, "dana, as it starts", live.Chat)
+	if _, err := st.RenewChatRun(ctx(), sqlcgen.RenewChatRunParams{ID: conv.ID, Holder: "test", LeaseSeconds: 30}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.FinishChatRun(ctx(), sqlcgen.FinishChatRunParams{ID: conv.ID, Holder: "test", State: "waiting"}); err != nil {
+		t.Fatal(err)
+	}
+	// Waiting on her is heard too.
+	hears(t, toDana, "dana, as it waits on her", live.Chat)
+	hearsOnlyThe(t, toAna, "ana", ana.ID)
+}
+
 // A proposed link raises no notification, and is decided by whoever can edit
 // the page it is proposed into: its creator, and anyone it is shared with for
 // writing -- not someone who can only read it.
@@ -319,7 +347,7 @@ func TestTheHubListensAgainAfterLosingItsConnection(t *testing.T) {
 	if killed != 1 {
 		t.Fatalf("terminated %d listeners, want 1", killed)
 	}
-	hears(t, toDana, "dana, once the hub is back", live.Access, live.Inbox)
+	hears(t, toDana, "dana, once the hub is back", live.Access, live.Inbox, live.Chat)
 
 	grant(t, st.Queries, doc.ID, sqlcgen.PrincipalTypeUser, dana.ID, sqlcgen.PermissionRead)
 	hears(t, toDana, "dana, after", live.Access)
@@ -538,8 +566,8 @@ func TestAWatcherLooksAgainAfterTheHubReconnects(t *testing.T) {
 		 WHERE datname = current_database() AND query = 'LISTEN `+live.Channel+`'`); err != nil {
 		t.Fatal(err)
 	}
-	hears(t, watching, "the watching tab", live.Access, live.Inbox, live.Document, live.State, live.Comments)
-	hears(t, not, "the other tab", live.Access, live.Inbox)
+	hears(t, watching, "the watching tab", live.Access, live.Inbox, live.Document, live.State, live.Comments, live.Chat)
+	hears(t, not, "the other tab", live.Access, live.Inbox, live.Chat)
 }
 
 // A thread opened on a page reaches the streams watching it, and no other
