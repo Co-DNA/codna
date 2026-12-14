@@ -75,6 +75,12 @@ test.afterAll(async ({ request }) => {
 /** Signs in with an empty conversation, the panel closed. */
 async function start(page: Page) {
   await signIn(page);
+  // Every open conversation closed (docs/adr/0070): a person may keep several.
+  const { open = [] } = await (await page.request.get('/api/chat')).json();
+  for (const c of open as { id: string }[]) {
+    const res = await page.request.post(`/api/chat/conversations/${c.id}/close`);
+    expect(res.ok(), await res.text()).toBeTruthy();
+  }
   const res = await page.request.post('/api/chat/start-over');
   expect(res.ok(), await res.text()).toBeTruthy();
 }

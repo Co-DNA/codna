@@ -1,11 +1,13 @@
 <script lang="ts">
   import CircleSlash from '@lucide/svelte/icons/circle-slash';
   import Maximize2 from '@lucide/svelte/icons/maximize-2';
-  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+  import MessagesSquare from '@lucide/svelte/icons/messages-square';
+  import SquarePen from '@lucide/svelte/icons/square-pen';
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import X from '@lucide/svelte/icons/x';
   import { goto } from '$app/navigation';
-  import { chat, doWaitingFromChat, suggestions } from '$lib/chat.svelte';
+  import { chat, doWaitingFromChat, standing, suggestions } from '$lib/chat.svelte';
+  import MenuButton, { type MenuItem } from '$lib/Menu.svelte';
   import ChatComposer from '$lib/ChatComposer.svelte';
   import ChatThread from '$lib/ChatThread.svelte';
   import { keyLabel, shortcuts } from '$lib/shortcuts.svelte';
@@ -26,6 +28,15 @@
   const asked = $derived(new Set(items.filter((i) => i.role === 'user').map((i) => i.text)));
   const ideas = $derived(suggestions(chat.context).filter((s) => !asked.has(s.replace(/…$/, ''))));
   const here = $derived(chat.context);
+  // The person's open conversations (docs/adr/0070), to move between.
+  const others = $derived<MenuItem[]>(
+    chat.conversations.map((c) => ({
+      label: (c.id === chat.current ? '✓ ' : '') + (c.title || 'Untitled'),
+      hint: standing(c)?.word,
+      onselect: () => chat.choose(c.id),
+    })),
+  );
+  const answering = $derived(chat.conversations.filter((c) => c.id !== chat.current && (c.state === 'working' || c.state === 'waiting' || c.unseen)).length);
 
   $effect(() => {
     if (!chat.loaded) void chat.load();
@@ -65,10 +76,16 @@
   ondrop={(e) => { e.preventDefault(); dropping = false; const f = e.dataTransfer?.files; if (f?.length) void chat.attachFiles(Array.from(f)); }}>
   {#if dropping}<div class="dropzone">Drop to add to Raw, as source material for your next message</div>{/if}
   <header>
-    <span class="title"><Sparkles /> Chat</span>
+    <!-- Which conversation, once there are several (docs/adr/0070). -->
+    <span class="title"><Sparkles /> <span class="name">{chat.conversations.length > 1 || chat.fresh ? (chat.fresh ? 'New conversation' : chat.shown?.title || 'Chat') : 'Chat'}</span></span>
     <span class="tools">
-      {#if items.length > 0}
-        <button class="icon-btn" type="button" title="Start over" aria-label="Start over" disabled={chat.streaming} onclick={() => chat.startOver()}><RotateCcw /></button>
+      {#if others.length > 1 || (others.length > 0 && chat.fresh)}
+        <MenuButton items={others} label="Open conversations" placement="bottom-end">
+          {#snippet trigger()}<MessagesSquare />{#if answering > 0}<span class="badge" aria-label="{answering} need a look or are answering">{answering}</span>{/if}{/snippet}
+        </MenuButton>
+      {/if}
+      {#if items.length > 0 || !chat.fresh}
+        <button class="icon-btn" type="button" title="New conversation" aria-label="New conversation" onclick={() => chat.newConversation()}><SquarePen /></button>
       {/if}
       <button class="icon-btn" type="button" title="Open the full chat" aria-label="Open the full chat" onclick={() => { chat.hide(); void goto('/chat'); }}><Maximize2 /></button>
       <button class="icon-btn" type="button" title="Close ({keyLabel('mod')}J)" aria-label="Close the chat" onclick={close}><X /></button>
@@ -103,8 +120,8 @@
         </div>
       </div>
     {:else}
-      {#if chat.state?.conversation?.long}
-        <p class="notice notice-warn small">This conversation is long, so the chat sees only its latest part. Start over for a fresh one.</p>
+      {#if chat.shown?.long}
+        <p class="notice notice-warn small">This conversation is long, so the chat sees only its latest part. Start a new conversation for a fresh one.</p>
       {/if}
       <ChatThread {items} streaming={chat.streaming} compact ondecide={(t, yes) => chat.decide(t, yes)} />
       {#if chat.notice}
@@ -137,8 +154,14 @@
     height: var(--topbar-h); padding: 0 var(--space-2) 0 var(--space-4); flex: none;
   }
   .title { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--step-0); }
-  .title :global(svg) { width: 16px; height: 16px; color: var(--strand); }
-  .tools { display: inline-flex; gap: 2px; }
+  .title { min-width: 0; }
+  .title :global(svg) { flex: none; width: 16px; height: 16px; color: var(--strand); }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tools { display: inline-flex; align-items: center; gap: 2px; }
+  .badge {
+    margin-left: 4px; min-width: 16px; padding: 0 4px; border-radius: var(--radius-full); background: var(--strand); color: var(--bg);
+    font-size: 11px; line-height: 16px; text-align: center;
+  }
   .body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2) var(--space-4) var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); }
   /* Empty: one sentence and the suggestions, at the foot, beside the box
      they lead to. */

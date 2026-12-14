@@ -2,9 +2,10 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import History from '@lucide/svelte/icons/history';
-  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+  import SquarePen from '@lucide/svelte/icons/square-pen';
+  import X from '@lucide/svelte/icons/x';
   import { api } from '$lib/api';
-  import { chat, doWaitingFromChat, suggestions } from '$lib/chat.svelte';
+  import { chat, doWaitingFromChat, standing, suggestions } from '$lib/chat.svelte';
   import ChatComposer from '$lib/ChatComposer.svelte';
   import ChatMemoryBar from '$lib/ChatMemoryBar.svelte';
   import KeeperBar from '$lib/KeeperBar.svelte';
@@ -102,11 +103,36 @@
             {#snippet trigger()}<History /> Earlier ({earlier.length}){/snippet}
           </MenuButton>
         {/if}
-        {#if chat.items.length > 0}
-          <button class="btn" type="button" onclick={() => chat.startOver()} disabled={chat.streaming}><RotateCcw /> Start over</button>
+        {#if chat.items.length > 0 || !chat.fresh}
+          <button class="btn" type="button" onclick={() => chat.newConversation()}><SquarePen /> New conversation</button>
         {/if}
       </div>
     </header>
+
+    {#if chat.conversations.length > 1 || (chat.conversations.length > 0 && chat.fresh)}
+      <!-- The person's open conversations (docs/adr/0070): each answers on
+           its own, and moving to another does not stop one. -->
+      <nav class="convs" aria-label="Open conversations">
+        {#if chat.fresh}
+          <span class="conv current"><span class="conv-pick"><span class="conv-title">New conversation</span></span></span>
+        {/if}
+        {#each chat.conversations as c (c.id)}
+          {@const st = standing(c)}
+          <span class="conv" class:current={c.id === chat.current}>
+            <button class="conv-pick" type="button" aria-current={c.id === chat.current ? 'true' : undefined} onclick={() => chat.choose(c.id)}
+              title={st ? `${c.title || 'Untitled'}: ${st.word}` : c.title || 'Untitled'}>
+              {#if st}<span class="dot {st.tone}" aria-hidden="true"></span>{/if}
+              <span class="conv-title">{c.title || 'Untitled'}</span>
+              {#if st}<span class="sr-only">, {st.word}</span>{/if}
+            </button>
+            {#if c.state !== 'working'}
+              <button class="conv-close" type="button" aria-label="Close {c.title || 'Untitled'}" title="Close; it stays under Earlier"
+                onclick={() => chat.close(c.id)}><X /></button>
+            {/if}
+          </span>
+        {/each}
+      </nav>
+    {/if}
 
     {#if chat.state.memory}
       <ChatMemoryBar memory={chat.state.memory} part="status" />
@@ -135,8 +161,8 @@
           </div>
         </div>
       {:else}
-        {#if chat.state.conversation?.long}
-          <p class="notice notice-warn small">This conversation is long, so the chat now sees only its latest part. Start over for a fresh one.</p>
+        {#if chat.shown?.long}
+          <p class="notice notice-warn small">This conversation is long, so the chat now sees only its latest part. Start a new conversation for a fresh one.</p>
         {/if}
         <ChatThread items={chat.items} streaming={chat.streaming} ondecide={(t, yes) => chat.decide(t, yes)} />
       {/if}
@@ -176,4 +202,26 @@
   :global(main:has(> .chat-page)) { padding-bottom: 0; }
   .composer-wrap { position: sticky; bottom: 0; z-index: 1; padding: var(--space-2) 2px var(--space-3); margin: 0 -2px; background: var(--bg); }
   .notice { margin: 0; }
+  .convs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .conv {
+    display: inline-flex; align-items: center; max-width: 16rem; border: 1px solid var(--border); border-radius: var(--radius-full);
+    background: var(--bg-raised); box-shadow: var(--shadow-xs);
+  }
+  .conv.current { border-color: var(--border-strong); background: color-mix(in srgb, var(--text) 6%, var(--bg-raised)); }
+  .conv-pick {
+    display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 30px; padding: 4px 6px 4px 12px; border: 0;
+    background: none; color: var(--text); font: inherit; font-size: var(--step--1); cursor: pointer; border-radius: var(--radius-full);
+  }
+  .conv:not(:has(.conv-close)) .conv-pick { padding-right: 12px; }
+  .conv-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .conv-close {
+    display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 3px; border: 0; border-radius: var(--radius-full);
+    background: none; color: var(--text-faint); cursor: pointer;
+  }
+  .conv-close:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+  .conv-close :global(svg) { width: 13px; height: 13px; }
+  .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-faint); }
+  .dot.working { background: var(--strand); }
+  .dot.waiting { background: var(--warn); }
+  .dot.failed { background: var(--danger); }
 </style>

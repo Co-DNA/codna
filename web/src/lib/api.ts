@@ -479,8 +479,9 @@ export const api = {
   decideProposal: (id: string, decision: 'send' | 'apply' | 'drop') =>
     request<KeeperState>(`/chat/keeper/proposals/${encodeURIComponent(id)}`, { method: 'POST', body: json({ decision }) }),
   /** Sends a message; what the chat does streams to onEvent until it answers, stops, or waits. */
-  chatSend: (text: string, model: string, context: ChatContext | undefined, onEvent: (e: ChatEvent) => void, signal?: AbortSignal) =>
-    stream('/chat/messages', { text, model, ...(context ? { context } : {}) }, onEvent, signal),
+  chatSend: (text: string, model: string, context: ChatContext | undefined, onEvent: (e: ChatEvent) => void, signal?: AbortSignal,
+    to: { conversation?: string; new?: boolean } = {}) =>
+    stream('/chat/messages', { text, model, ...(context ? { context } : {}), ...to }, onEvent, signal),
   /** Follows the answer running in a conversation from the event after `after`
    *  (adr/0070); ends at once when none runs. */
   chatFollow: (id: string, after: number, onEvent: (e: ChatEvent) => void, signal?: AbortSignal) =>
@@ -490,8 +491,10 @@ export const api = {
   /** Marks a conversation looked at: a failed or stopped answer is no longer new. */
   chatSeen: (id: string) => request<void>(`/chat/conversations/${encodeURIComponent(id)}/seen`, { method: 'POST' }),
   /** Do it, or Don't, for changes the chat asked about; the rest of the answer streams on. */
-  chatDecide: (decisions: { id: string; do: boolean }[], onEvent: (e: ChatEvent) => void, signal?: AbortSignal) =>
-    stream('/chat/decide', { decisions }, onEvent, signal),
+  chatDecide: (decisions: { id: string; do: boolean }[], onEvent: (e: ChatEvent) => void, signal?: AbortSignal, conversation?: string) =>
+    stream('/chat/decide', { decisions, ...(conversation ? { conversation } : {}) }, onEvent, signal),
+  /** Closes one of the person's open conversations; it stays to read (adr/0070). */
+  chatClose: (id: string) => request<void>(`/chat/conversations/${encodeURIComponent(id)}/close`, { method: 'POST' }),
   /** The person's own answer, from these pages: once, and for good. */
   answerQuestion: (id: string, body: { answer: string; comment?: string; draft?: string }) =>
     request<{ question: Question }>(`/questions/${encodeURIComponent(id)}/answer`, { method: 'POST', body: json(body) }),

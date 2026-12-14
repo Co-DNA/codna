@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chat, doWaitingFromChat, suggestions } from './chat.svelte';
+import { chat, doWaitingFromChat, standing, suggestions } from './chat.svelte';
 import type { ChatState } from './types';
 
 const page = { id: 'd1', title: 'Leave policy', address: 'wiki:hr/leave-policy', space: 'wiki' };
@@ -130,5 +130,23 @@ describe('the key that does the waiting change', () => {
     expect(chat.doWaiting()).toBe(false);
     outside.remove();
     zone.remove();
+  });
+});
+
+describe('several conversations', () => {
+  it('says where each open one stands, and nothing when it is simply open', () => {
+    expect(standing({ state: 'idle' })).toBeNull();
+    expect(standing({ state: 'working' })).toEqual({ word: 'Answering', tone: 'working' });
+    expect(standing({ state: 'waiting' })?.word).toBe('Waiting on you');
+    expect(standing({ state: 'failed', unseen: true })?.word).toBe('Failed, new');
+    expect(standing({ state: 'stopped' })?.tone).toBe('stopped');
+  });
+
+  it('shows a new conversation, empty, without closing the one before', () => {
+    chat.items = [{ role: 'user', text: 'Before', at: '2026-12-14T10:00:00Z' }];
+    chat.newConversation();
+    expect(chat.fresh).toBe(true);
+    expect(chat.current).toBeNull();
+    expect(chat.items).toEqual([]);
   });
 });

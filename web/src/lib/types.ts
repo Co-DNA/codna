@@ -1616,8 +1616,24 @@ export interface ChatBudget {
   month: string;
 }
 
+/** An open conversation in the person's list (adr/0070): where it stands,
+ *  without its messages. */
+export interface ChatOpenOne {
+  id: string;
+  title: string;
+  state: 'idle' | 'working' | 'waiting' | 'failed' | 'stopped';
+  state_reason?: string;
+  unseen?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface ChatState {
+  /** The latest open conversation, in full. */
   conversation: ChatConversation | null;
+  /** Every open conversation, the latest first (adr/0070); absent from a
+   *  server before it. */
+  open?: ChatOpenOne[];
   closed: { id: string; title: string; created_at: string; closed_at: string }[];
   models: string[];
   model: string;

@@ -7,13 +7,20 @@
 // loses the network, stops only following it. Coming back, the chat reads
 // the conversation up to where the answer began and follows it from its
 // first event; Stop asks the server to stop it.
+//
+// A person keeps several open conversations (docs/adr/0070, phase 2). The
+// chat shows one at a time, the latest unless they chose another; moving to
+// another stops only following the one shown, whose answer goes on.
 
 import { api } from './api';
 import { waitingTools, withTool } from './chat';
 import { live } from './live';
 import { cutShortWords, isRecording, uploadRecording, waitForPage } from './recordings';
 import { tree } from './tree.svelte';
-import { ApiError, type ChatAgent, type ChatContext, type ChatEvent, type ChatItem, type ChatState, type ChatTool } from './types';
+import {
+  ApiError, type ChatAgent, type ChatContext, type ChatConversation, type ChatEvent, type ChatItem, type ChatOpenOne, type ChatState,
+  type ChatTool,
+} from './types';
 
 const PANEL_KEY = 'codna.chat.panel';
 
@@ -56,7 +63,11 @@ export const MAX_ATTACHMENTS = 10;
 
 class ChatStore {
   state = $state<ChatState | null>(null);
+  /** The conversation shown, in full; null for a new one not yet sent. */
+  shown = $state<ChatConversation | null>(null);
   items = $state<ChatItem[]>([]);
+  /** A new conversation is shown: the next message opens it. */
+  fresh = $state(false);
   model = $state('');
   streaming = $state(false);
   notice = $state<{ kind: 'stopped' | 'failed'; text: string } | null>(null);
@@ -97,7 +108,10 @@ class ChatStore {
   offered = $state<string | null>(null);
 
   private recordingsTaken: boolean | null = null;
+  /** The conversation shown: chosen, or the latest open one. */
   private conversation: string | null = null;
+  /** The conversation the person chose to see, rather than the latest. */
+  private chosen: string | null = null;
 
   private controller: AbortController | null = null;
   private loading: Promise<void> | null = null;
@@ -117,6 +131,17 @@ class ChatStore {
 
   get waiting(): ChatTool[] {
     return waitingTools(this.items);
+  }
+
+  /** The person's open conversations, the newest first: in the order they
+   *  were opened, so one that answers does not move. */
+  get conversations(): ChatOpenOne[] {
+    return [...(this.state?.open ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+
+  /** The id of the conversation shown; null for a new one. */
+  get current(): string | null {
+    return this.fresh ? null : this.conversation;
   }
 
   /** Whether this person can chat now: the chat is set up for them, with a
@@ -181,18 +206,33 @@ class ChatStore {
     }
   }
 
-  /** Reads the conversation, once at a time; a stream under way keeps its own. */
+  /** Reads the conversation, once at a time; a stream under way keeps its
+   *  own, and only the list of conversations is read again meanwhile. */
   load(): Promise<void> {
-    if (this.streaming) return Promise.resolve();
+    if (this.streaming) return this.refreshList();
     if (this.loading) return this.loading;
     this.loading = (async () => {
       try {
         const s = await api.chat();
+        if (this.streaming) {
+          // A message went while this was read: the stream owns the items.
+          this.state = s;
+          return;
+        }
+        let c: ChatConversation | null = s.conversation ?? null;
+        const chosen = this.chosen;
+        if (this.fresh) c = null;
+        else if (chosen && chosen !== c?.id) {
+          // The one chosen, while it is open; closed elsewhere, the latest.
+          if (s.open?.some((o) => o.id === chosen)) c = (await api.chatConversation(chosen)).conversation;
+          else this.chosen = null;
+        }
         this.state = s;
-        this.items = s.conversation?.items ?? [];
-        // Another conversation (started over, here or in another tab): what
-        // was measured and asked belongs to the one before.
-        const id = s.conversation?.id ?? null;
+        this.shown = c;
+        this.items = c?.items ?? [];
+        // Another conversation (a new one, another chosen, here or in
+        // another tab): what was measured and asked belongs to the one before.
+        const id = c?.id ?? null;
         if (id !== this.conversation) {
           if (this.conversation !== null) this.forget();
           this.conversation = id;
@@ -202,7 +242,6 @@ class ChatStore {
         }
         if (!this.model || !s.models.includes(this.model)) this.model = s.model;
         this.error = null;
-        const c = s.conversation;
         // An answer that failed or was stopped while nobody watched says so.
         if (c?.unseen && (c.state === 'failed' || c.state === 'stopped') && !this.notice) {
           this.notice = { kind: c.state, text: c.state_reason || '' };
@@ -215,17 +254,28 @@ class ChatStore {
       }
       // An answer under way that this window is not following: take it up
       // from its start, the conversation having been read up to it.
-      const c = this.state?.conversation;
+      const c = this.shown;
       if (c?.running && !this.streaming) this.resume(c.id);
     })();
     return this.loading;
+  }
+
+  /** The list of open conversations and where each stands, read again
+   *  while an answer streams into the one shown. */
+  private async refreshList() {
+    try {
+      const s = await api.chat();
+      if (this.streaming) this.state = s;
+    } catch {
+      // The list stays as it was; the stream's end reads it all again.
+    }
   }
 
   private resume(id: string) {
     const wait = Math.max(0, this.resumedAt + 1000 - Date.now());
     this.resumedAt = Date.now() + wait;
     setTimeout(() => {
-      if (this.streaming || this.state?.conversation?.id !== id || !this.state.conversation.running) return;
+      if (this.streaming || this.shown?.id !== id || !this.shown.running) return;
       void this.run((signal) => api.chatFollow(id, 0, this.onEvent, signal));
     }, wait);
   }
@@ -249,6 +299,11 @@ class ChatStore {
         // The conversation the answer runs in: a new one, when this message
         // opened it. Known now, so what was measured is not forgotten.
         this.conversation = e.conversation;
+        if (this.fresh) {
+          this.fresh = false;
+          this.chosen = e.conversation;
+          void this.refreshList();
+        }
         break;
       case 'text': {
         // What it writes after calling tools is its next reply, an item of
@@ -309,13 +364,15 @@ class ChatStore {
       this.count();
       this.streaming = false;
       this.controller = null;
+      // A read begun while it streamed left the items to it: read again.
+      if (this.loading) await this.loading;
       await this.load();
     }
   }
 
   /** Whether a message can go now: not while a file is still going up. */
   get canSend(): boolean {
-    return Boolean(this.state && !this.state.refusal && !this.streaming && !this.state.busy && this.waiting.length === 0 &&
+    return Boolean(this.state && !this.state.refusal && !this.streaming && this.shown?.state !== 'working' && this.waiting.length === 0 &&
       !this.attachments.some((a) => a.status === 'uploading'));
   }
 
@@ -406,7 +463,8 @@ class ChatStore {
     this.clearSelection();
     this.attachments = this.attachments.filter((a) => a.status === 'failed');
     this.seen();
-    void this.run((signal) => api.chatSend(text, this.model, context, this.onEvent, signal));
+    const to = this.fresh ? { new: true } : this.conversation ? { conversation: this.conversation } : {};
+    void this.run((signal) => api.chatSend(text, this.model, context, this.onEvent, signal, to));
   }
 
   /** Words asked from outside the chat: Home's box, the palette. Sent now
@@ -421,7 +479,8 @@ class ChatStore {
 
   decide(tool: ChatTool, yes: boolean) {
     if (this.streaming) return;
-    void this.run((signal) => api.chatDecide([{ id: tool.id, do: yes }], this.onEvent, signal));
+    const id = this.conversation ?? undefined;
+    void this.run((signal) => api.chatDecide([{ id: tool.id, do: yes }], this.onEvent, signal, id));
   }
 
   /** Says yes to the change that waits, the first when there are several:
@@ -447,10 +506,64 @@ class ChatStore {
 
   /** The person has seen how the last answer ended. */
   private seen() {
-    const c = this.state?.conversation;
+    const c = this.shown;
     if (c?.unseen) {
       c.unseen = false;
+      const listed = this.state?.open?.find((o) => o.id === c.id);
+      if (listed) listed.unseen = false;
       api.chatSeen(c.id).catch(() => {});
+    }
+  }
+
+  /** Shows one of the person's open conversations. One being followed is
+   *  let go: its answer goes on, and is followed again on coming back. */
+  choose(id: string) {
+    if (id === this.current) return;
+    this.chosen = id;
+    this.leave();
+  }
+
+  /** Shows a new conversation; the next message opens it. The one before
+   *  stays open, its answer going on. */
+  newConversation() {
+    if (this.fresh && !this.streaming) {
+      this.focusTick++;
+      return;
+    }
+    this.fresh = true;
+    this.chosen = null;
+    this.leave();
+    this.focusTick++;
+  }
+
+  private leave() {
+    this.notice = null;
+    if (this.streaming) {
+      // The run ends, and reads the chat again for what is chosen now.
+      this.controller?.abort();
+      return;
+    }
+    if (this.fresh) {
+      this.forget();
+      this.conversation = null;
+      this.shown = null;
+      this.items = [];
+    }
+    void this.load().then(() => this.seen());
+  }
+
+  /** Closes one of the person's open conversations: it joins the closed
+   *  ones, to read. Shown, the latest open one is shown in its place. */
+  async close(id: string) {
+    try {
+      await api.chatClose(id);
+      if (id === this.conversation) {
+        this.chosen = null;
+        this.notice = null;
+      }
+      if (!this.streaming) await this.load();
+    } catch (err) {
+      this.notice = { kind: 'failed', text: err instanceof Error ? err.message : String(err) };
     }
   }
 
@@ -468,27 +581,33 @@ class ChatStore {
     if (this.state) this.state = { ...this.state, memory: m };
   }
 
-  async startOver() {
-    if (this.streaming) return;
-    try {
-      await api.chatStartOver();
-      this.notice = null;
-      this.forget();
-      await this.load();
-    } catch (err) {
-      this.notice = { kind: 'failed', text: err instanceof Error ? err.message : String(err) };
-    }
+  /** Start over: a new conversation, the one before kept open. */
+  startOver() {
+    this.newConversation();
   }
 }
 
 export const chat = new ChatStore();
 
 // An answer that started, ended or came to wait on the person elsewhere (in
-// another tab, the desktop app) is read again here.
+// another tab, the desktop app, another conversation) is read again here.
 if (typeof window !== 'undefined') {
   live.chat(() => {
-    if (chat.loaded && !chat.streaming) void chat.load();
+    // While one streams, only the list is read again: where the others are.
+    if (chat.loaded) void chat.load();
   });
+}
+
+/** Where an open conversation stands, in a word, for the lists: nothing
+ *  while it is simply open. */
+export function standing(c: { state?: string; unseen?: boolean }): { word: string; tone: 'working' | 'waiting' | 'failed' | 'stopped' } | null {
+  switch (c.state) {
+    case 'working': return { word: 'Answering', tone: 'working' };
+    case 'waiting': return { word: 'Waiting on you', tone: 'waiting' };
+    case 'failed': return { word: c.unseen ? 'Failed, new' : 'Failed', tone: 'failed' };
+    case 'stopped': return { word: 'Stopped', tone: 'stopped' };
+    default: return null;
+  }
 }
 
 /** ⌘↵ (Ctrl+Enter) says yes to the change that waits, from anywhere in the
