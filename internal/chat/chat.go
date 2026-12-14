@@ -425,9 +425,14 @@ type State struct {
 	// among them (docs/adr/0070, phase 2).
 	Open   []OpenOne   `json:"open"`
 	Closed []ClosedOne `json:"closed"`
-	Models []string    `json:"models"`
-	Model  string      `json:"model"`
-	Budget Budget      `json:"budget"`
+	// Models are those the person may chat with, the instance's first,
+	// then those on their own keys as own: references (docs/adr/0072);
+	// Model is the one a new message goes to.
+	Models []string `json:"models"`
+	Model  string   `json:"model"`
+	// OwnKeys says the instance lets the person add keys of their own.
+	OwnKeys bool   `json:"own_keys"`
+	Budget  Budget `json:"budget"`
 	// Memory is the person's chat memory (docs/adr/0052): on or off, its
 	// page, and what last night changed.
 	Memory Memory `json:"memory"`
@@ -518,6 +523,9 @@ type Context struct {
 	// Pages are pages the person pointed the message at: ones they added
 	// to raw from the chat, or picked with @.
 	Pages []PageRef `json:"pages,omitempty"`
+	// Local is the folder on their computer the conversation works in,
+	// sent by the desktop app (docs/adr/0071).
+	Local *Local `json:"local,omitempty"`
 }
 
 // PageRef is a page a message points to, named as the person may see it.
@@ -538,7 +546,7 @@ const MaxSelection = 4000
 const MaxPages = 10
 
 func (c *Context) empty() bool {
-	return c == nil || (c.DocumentID == "" && c.Folder == "" && c.Selection == "" && len(c.Pages) == 0)
+	return c == nil || (c.DocumentID == "" && c.Folder == "" && c.Selection == "" && len(c.Pages) == 0 && c.Local == nil)
 }
 
 // note is what the model is told of the context, ahead of the message.
@@ -577,6 +585,12 @@ func (c *Context) note() string {
 		}
 		fmt.Fprintf(&b, "[The person points this message at these pages: %s. Read them with get_document.]", strings.Join(picked, ", "))
 	}
+	if c.Local != nil {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "[Written from the folder %q on the person's computer: \"here\" and \"this\" mean that folder, unless a page is named.]", c.Local.Name)
+	}
 	return b.String()
 }
 
@@ -603,6 +617,9 @@ type ToolView struct {
 	Changed bool     `json:"changed,omitempty"`
 	// Preview is what a change waiting for the person would do.
 	Preview *Preview `json:"preview,omitempty"`
+	// Input is what a call handed to the desktop app was given, for the
+	// app to run it in the folder (docs/adr/0071): only for those.
+	Input json.RawMessage `json:"input,omitempty"`
 }
 
 // State answers the Chat page.
@@ -614,11 +631,17 @@ func (s *Service) State(ctx context.Context, actor domain.Actor) (State, error) 
 	if err != nil {
 		return State{}, err
 	}
-	out := State{Open: []OpenOne{}, Closed: []ClosedOne{}, Agents: []AskableAgent{}}
-	if out.Models, err = s.modelsFor(ctx, actor.ID, st); err != nil {
+	out := State{Open: []OpenOne{}, Closed: []ClosedOne{}, Agents: []AskableAgent{}, OwnKeys: st.OwnKeys}
+	c, err := s.choices(ctx, actor, st)
+	if err != nil {
 		return State{}, err
 	}
-	if len(out.Models) > 0 {
+	// The instance's models are listed even while a budget refuses them,
+	// so the page can say so; a new message goes to one that may answer.
+	out.Models = append(slices.Clone(c.instanceAll), c.own...)
+	if usable := c.all(); len(usable) > 0 {
+		out.Model = c.start(usable)
+	} else if len(out.Models) > 0 {
 		out.Model = out.Models[0]
 	}
 	if out.Budget, err = s.budgetOf(ctx, actor.ID); err != nil {
@@ -627,13 +650,19 @@ func (s *Service) State(ctx context.Context, actor domain.Actor) (State, error) 
 	if out.Memory, err = s.MemoryOf(ctx, actor); err != nil {
 		return State{}, err
 	}
-	out.Refusal = refusal(out.Budget, st)
+	// The instance's refusal stands only where no own key answers instead.
+	if len(c.own) == 0 {
+		out.Refusal = c.refusal
+	}
 	if out.Refusal == "" && len(out.Models) == 0 {
 		out.Refusal = "No model is ready for the chat yet. Management allows one and adds its provider's key."
+		if st.OwnKeys {
+			out.Refusal = "No model is ready for the chat yet. Add a key of your own in Settings, or management allows one."
+		}
 	}
-	// An ask is paid from the person's chat budget: with no message to
-	// send, there is no agent to ask either.
-	if out.Refusal == "" {
+	// An ask is paid from the person's chat budget: with no message the
+	// instance's models may answer, there is no agent to ask either.
+	if c.refusal == "" && len(c.instanceAll) > 0 {
 		agents, all, err := s.AskableListed(ctx, actor)
 		if err != nil {
 			return State{}, err
@@ -821,6 +850,9 @@ func items(msgs []stored, w *waiting, preview func(model.Block) *Preview) []Item
 			if _, held := w.Sessions[c.ID]; held {
 				continue
 			}
+			if w.Device[c.ID] {
+				continue
+			}
 			if _, done := w.Results[c.ID]; !done {
 				asked[c.ID] = true
 			}
@@ -845,12 +877,16 @@ func items(msgs []stored, w *waiting, preview func(model.Block) *Preview) []Item
 					if preview != nil {
 						v.Preview = preview(b)
 					}
+				case w != nil && w.devicePending(b.ID):
+					// Handed to the desktop app, which runs it in the
+					// folder and answers (docs/adr/0071).
+					v.State, v.Input, v.Asks = ToolLocal, b.Input, localAsks[b.Name]
 				case w != nil && !ok && w.Sessions[b.ID].IDs != nil:
 					// Waits for sub-sessions, not for the person.
 					v.State = ToolRunning
 				case !ok:
 					v.State = ToolRefused
-				case r.Text == declinedText || r.Text == unansweredText:
+				case r.Text == declinedText || r.Text == unansweredText || r.Text == localUnansweredText:
 					v.State, v.Asks = ToolDeclined, true
 				case r.IsError:
 					v.State = ToolRefused
@@ -882,6 +918,9 @@ type waiting struct {
 	// Sessions is the calls of wait_sessions that wait for sub-sessions,
 	// by call: the turn goes on when they have ended (docs/adr/0070).
 	Sessions map[string]sessionWait `json:"sessions,omitempty"`
+	// Device is the calls handed to the desktop app to run in the person's
+	// folder: the turn goes on when it has answered them (docs/adr/0071).
+	Device map[string]bool `json:"device,omitempty"`
 }
 
 func readWaiting(raw []byte) *waiting {

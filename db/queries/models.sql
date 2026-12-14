@@ -39,12 +39,13 @@ WHERE id = sqlc.arg(id) AND status = 'queued';
 SELECT * FROM model_asks WHERE run_id = ANY(sqlc.arg(run_ids)::uuid[]);
 
 -- What the instance spent since a time, at list price: every ask that
--- finished, every message in a person's chat (docs/adr/0050), and what
+-- finished, every message in a person's chat (docs/adr/0050) but those on
+-- the person's own key (docs/adr/0072), and what
 -- embedding pages and queries cost (docs/adr/0064), which the instance's
 -- budget covers too.
 -- name: ModelSpentSince :one
 SELECT (coalesce((SELECT sum(a.cost_micros) FROM model_asks a WHERE a.created_at >= sqlc.arg(since)), 0)
-      + coalesce((SELECT sum(c.cost_micros) FROM chat_uses c WHERE c.created_at >= sqlc.arg(since)), 0)
+      + coalesce((SELECT sum(c.cost_micros) FROM chat_uses c WHERE c.created_at >= sqlc.arg(since) AND NOT c.own_key), 0)
       + coalesce((SELECT sum(e.cost_micros) FROM embedding_uses e WHERE e.day >= (sqlc.arg(since)::timestamptz)::date), 0))::bigint;
 
 -- Use since a time, by person, automation and model, for management.
@@ -90,3 +91,36 @@ ORDER BY m.automation_id, m.finished_at DESC;
 -- name: ClearModelAskPromptsBefore :execrows
 UPDATE model_asks SET prompt = ''
 WHERE prompt <> '' AND status <> 'queued' AND created_at < sqlc.arg(before);
+
+-- A person's own keys (docs/adr/0072): sealed, with the models each lists.
+
+-- name: SetPersonModelKey :exec
+INSERT INTO person_model_keys (person_id, provider, key_sealed, models)
+VALUES (sqlc.arg(person_id), sqlc.arg(provider), sqlc.arg(key_sealed), sqlc.arg(models)::text[])
+ON CONFLICT (person_id, provider) DO UPDATE SET
+    key_sealed = EXCLUDED.key_sealed, models = EXCLUDED.models, checked_at = now(), updated_at = now();
+
+-- name: SetPersonModelKeyModels :exec
+UPDATE person_model_keys SET models = sqlc.arg(models)::text[], checked_at = now()
+WHERE person_id = sqlc.arg(person_id) AND provider = sqlc.arg(provider);
+
+-- name: DeletePersonModelKey :execrows
+DELETE FROM person_model_keys WHERE person_id = $1 AND provider = $2;
+
+-- name: GetPersonModelKey :one
+SELECT * FROM person_model_keys WHERE person_id = $1 AND provider = $2;
+
+-- Never the key.
+-- name: PersonModelKeys :many
+SELECT provider, models, checked_at, updated_at FROM person_model_keys
+WHERE person_id = $1 ORDER BY provider;
+
+-- name: PersonModelChoice :one
+SELECT model FROM person_model_choice WHERE person_id = $1;
+
+-- name: SetPersonModelChoice :exec
+INSERT INTO person_model_choice (person_id, model) VALUES ($1, $2)
+ON CONFLICT (person_id) DO UPDATE SET model = EXCLUDED.model, updated_at = now();
+
+-- name: DeletePersonModelChoice :exec
+DELETE FROM person_model_choice WHERE person_id = $1;

@@ -45,6 +45,7 @@ func modelCmd(ctx context.Context, args []string) error {
 		def := flags.String("default", "", "the model an automation that names none asks")
 		budget := flags.String("budget", "", "the month's budget in dollars, such as 50; 0 refuses every ask")
 		price := flags.String("price", "", "a model's price in dollars per million tokens: provider/model=IN/OUT, such as openai/gpt-5.2=1.25/10; =0/0 removes a correction")
+		ownKeys := flags.String("own-keys", "", "on lets people chat on model keys of their own, billed to them; off stops it")
 		if err := m.ready(ctx, parseAll(flags, args) == nil && flags.NArg() == 0); err != nil {
 			return err
 		}
@@ -77,6 +78,14 @@ func modelCmd(ctx context.Context, args []string) error {
 				return fmt.Errorf("--price is provider/model=IN/OUT, such as openai/gpt-5.2=1.25/10")
 			}
 			ch.Prices = map[string]model.Price{ref: {In: pin, Out: pout}}
+		}
+		switch *ownKeys {
+		case "":
+		case "on", "off":
+			on := *ownKeys == "on"
+			ch.OwnKeys = &on
+		default:
+			return fmt.Errorf("--own-keys is on or off")
 		}
 		st, err := svc.Set(ctx, m.actor, ch)
 		if err != nil {
@@ -166,8 +175,12 @@ func showModels(st model.Settings, asJSON bool) error {
 	if st.BudgetCents > 0 {
 		budget = fmt.Sprintf("$%.2f a month; %s spent in %s", float64(st.BudgetCents)/100, dollars(st.SpentMicros), st.Month.Format("January 2006"))
 	}
-	fmt.Printf("asking a model  %s (codna automations switch model on|off)\nkeys            %s\nbudget          %s\n\n",
-		on, dash(strings.Join(keys, ", ")), budget)
+	own := "off"
+	if st.OwnKeys {
+		own = "on: people may chat on keys of their own, billed to them"
+	}
+	fmt.Printf("asking a model  %s (codna automations switch model on|off)\nkeys            %s\nbudget          %s\nown keys        %s\n\n",
+		on, dash(strings.Join(keys, ", ")), budget, own)
 	tw := table()
 	fmt.Fprintln(tw, "MODEL\tDEFAULT\tIN $/M\tOUT $/M\t")
 	for _, ref := range st.Allowed {

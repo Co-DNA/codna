@@ -59,6 +59,27 @@ func (s *Server) handleChatConversation(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"conversation": c})
 }
 
+// handleChatModel keeps the model the person's chat starts with; "" goes
+// back to the default (docs/adr/0072).
+func (s *Server) handleChatModel(w http.ResponseWriter, r *http.Request) {
+	if s.chat == nil {
+		s.fail(w, r, domain.ErrNotFound)
+		return
+	}
+	var req struct {
+		Model string `json:"model"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.chat.ChooseModel(r.Context(), ActorFrom(r.Context()), req.Model); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.handleChatState(w, r)
+}
+
 func (s *Server) handleChatStartOver(w http.ResponseWriter, r *http.Request) {
 	if s.chat == nil {
 		s.fail(w, r, domain.ErrNotFound)
@@ -95,6 +116,9 @@ func (s *Server) handleChatSend(w http.ResponseWriter, r *http.Request) {
 				Document string `json:"document"`
 				Added    bool   `json:"added"`
 			} `json:"pages"`
+			// Local is the folder on the person's computer the desktop
+			// app works in (docs/adr/0071).
+			Local *chat.Local `json:"local"`
 		} `json:"context"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -103,7 +127,7 @@ func (s *Server) handleChatSend(w http.ResponseWriter, r *http.Request) {
 	}
 	var where *chat.Context
 	if c := req.Context; c != nil {
-		where = &chat.Context{DocumentID: c.Document, Selection: c.Selection, Folder: c.Folder}
+		where = &chat.Context{DocumentID: c.Document, Selection: c.Selection, Folder: c.Folder, Local: c.Local}
 		for _, p := range c.Pages {
 			where.Pages = append(where.Pages, chat.PageRef{DocumentID: p.Document, Added: p.Added})
 		}
@@ -154,6 +178,31 @@ func (s *Server) handleChatDecide(w http.ResponseWriter, r *http.Request) {
 	actor := ActorFrom(r.Context())
 	s.chatStream(w, r, func(emit func(chat.Event)) error {
 		return s.chat.DecideIn(r.Context(), actor, conv, req.Decisions, emit)
+	})
+}
+
+// handleChatLocal takes what the desktop app answers for the calls it ran in
+// the person's folder, and streams what the chat does next (docs/adr/0071).
+func (s *Server) handleChatLocal(w http.ResponseWriter, r *http.Request) {
+	if s.chat == nil {
+		s.fail(w, r, domain.ErrNotFound)
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, domain.DeniedRead("conversation"))
+		return
+	}
+	var req struct {
+		Results []chat.LocalResult `json:"results"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	actor := ActorFrom(r.Context())
+	s.chatStream(w, r, func(emit func(chat.Event)) error {
+		return s.chat.Local(r.Context(), actor, id, req.Results, emit)
 	})
 }
 

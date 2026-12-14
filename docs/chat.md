@@ -221,6 +221,24 @@ tools over MCP: it has its own ([reference](reference/tools.md#start_session)).
 An automation on `session.ended` hears when one of its owner's sessions, a sub-session or one an AI
 tool started, ends, with its report as `event.session` ([automations.md](automations.md)).
 
+## A folder on your computer
+
+In CoDNA Desktop, **Work in a folder…** over the message box gives the conversation a folder on
+your computer ([0071](adr/0071-the-desktop-chat-works-in-a-folder-on-the-persons-computer.md)), as
+Claude or Codex work in a project. Each message then tells the chat the folder's name, what its
+instructions file says (`CODNA.md`, `CLAUDE.md` or `AGENTS.md`) and the files near its top, and the
+chat can list, find, search and read the folder's files, change them and run commands there, with
+CoDNA's pages beside them. The desktop app does that work, in the folder, and sends back what it
+found; CoDNA's server never reaches your computer.
+
+Reading happens at once. A change to a file, or a command, waits for your **Do it**, showing the
+diff, the new file or the command. **Edits: without asking** lets the chat change and make files
+in the folder without asking each time; a command always asks. Paths stay inside the folder, and
+what `.gitignore` names is left out. Each conversation keeps its folder; **×** works in none.
+
+A conversation working in a folder waits for the desktop app when it needs the folder: opened in
+the web, its step says it waits for the desktop app.
+
 ## Memory
 
 Each person's chat keeps a memory of how they work
@@ -376,7 +394,10 @@ each member, so a person in two groups counts in both. Every change is audited, 
 `chat.group` or `chat.review`.
 
 The instance's keys, models and model budget are set as for automations, with
-`/api/manage/model`. An instance that has the chat lists `chat` among its capabilities on
+`/api/manage/model`. `codna model set --own-keys on` (or `"own_keys": true`) lets each person add
+API keys of their own in Settings; their chat then offers the models those keys reach, as
+`own:provider/model`, paid by their provider and counted against no budget here
+([adr/0072](adr/0072-a-person-can-bring-their-own-model-keys.md)). An instance that has the chat lists `chat` among its capabilities on
 `GET /api/instance`, and `chat_groups` once groups can be given a model and a budget; the hosted
 console sets both on the instance's Models tab.
 
@@ -388,6 +409,9 @@ console sets both on the instance's Models tab.
 | `POST /api/chat/messages` | `{"text", "model", "context", "conversation", "new"}`: sends a message to the open conversation named, to a new one with `"new": true`, or with neither to the latest open one; `context` is `{"document": id, "selection", "folder": "space:path", "pages": [{"document": id, "added": true}]}`, what the person is looking at and the pages the message points to (`added` when they were just filed into raw) |
 | `POST /api/chat/decide` | `{"decisions": [{"id", "do"}], "conversation"}`: Do it or Don't for changes that wait in that conversation, or without one in the latest open one that waits |
 | `POST /api/chat/start-over` | Closes the latest open conversation |
+| `PUT /api/chat/model` | `{"model"}`: the model the person's chat starts with, theirs or the instance's; `""` goes back to the default |
+| `GET /api/me/model-keys` | Whether the person may add keys of their own, those they keep with the models each reaches (never a key), and their chosen model |
+| `PUT /api/me/model-keys/{provider}` | `{"key"}`: keeps the person's key for anthropic, openai or gemini, once the provider lists the models it reaches; `POST …/check` asks again, `DELETE` forgets it |
 | `POST /api/chat/wrong` | `{"message", "wrong", "note"}`: marks one of the person's answers wrong, or takes the mark away |
 | `POST /api/chat/memory` | `{"on", "empty"}`: the person's memory on or off; off with `empty`, the page is emptied too |
 | `POST /api/chat/memory/undo` | Restores the memory page to before the last night |

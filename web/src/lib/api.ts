@@ -8,7 +8,7 @@ import type {
   CheckPowers,
   DocCheck,
   Agent, AgentAnswers, AgentAsking, AgentPage, AgentQuestion, AiWeekTool, AiWritten, Backlink, DataSource, DocumentReads, Doc, DocumentStatus, FolderEntry, GraphData, FolderShare, Grant, LinkDecision, Notification, RecentGrant, Revision,
-  Automation, AutomationInput, AutomationRun, ModelChoices, ModelUse, Reach, TryResult, Connection, ConnectionInput, ConnectionsPage, ReceivedRequest, LaterStep, OAuthApp, Group, ImportJob, Ingestion, IngestResult, Instance,
+  Automation, AutomationInput, AutomationRun, ModelChoices, ModelUse, OwnModelKeys, Reach, TryResult, Connection, ConnectionInput, ConnectionsPage, ReceivedRequest, LaterStep, OAuthApp, Group, ImportJob, Ingestion, IngestResult, Instance,
   CommentThread, EditSuggestion, LinkCandidate, LinkSuggestion, Member, MeetingInvite, MeetingInviteResult, MeetingPart, PageFile, Person, Recording,
   TranscriptionPolicy, Voice,
   ChatContext, ChatConversation, ChatEvent, ChatMemory, ChatState, ChatSub, KeeperState, ImproveInput, ImproveSetup, Improvement, Question, SearchResult, SharePreview, ShareResult, Space, SpeechInfo, TreeResponse, UploadFailure, User,
@@ -397,6 +397,14 @@ export const api = {
    *  person's own asks this month (adr/0026). */
   models: () => request<{ models: ModelChoices }>('/models'),
   ownModelUsage: () => request<{ since: string; uses: ModelUse[] }>('/models/usage'),
+  /** The person's own model keys (adr/0072): set, checked again, removed; never read back. */
+  ownModelKeys: () => request<OwnModelKeys>('/me/model-keys'),
+  setOwnModelKey: (provider: string, key: string) =>
+    request<OwnModelKeys>(`/me/model-keys/${encodeURIComponent(provider)}`, { method: 'PUT', body: json({ key }) }),
+  checkOwnModelKey: (provider: string) =>
+    request<OwnModelKeys>(`/me/model-keys/${encodeURIComponent(provider)}/check`, { method: 'POST' }),
+  removeOwnModelKey: (provider: string) =>
+    request<OwnModelKeys>(`/me/model-keys/${encodeURIComponent(provider)}`, { method: 'DELETE' }),
   /* connections: a person's own, shared for use (adr/0025) */
   connections: () => request<ConnectionsPage>('/connections'),
   createConnection: (body: ConnectionInput) =>
@@ -460,6 +468,8 @@ export const api = {
   /** The Chat page: the open conversation, the closed ones, the models and the budget. */
   /** The chat's state, with the agents the person may ask (`agents`). */
   chat: () => request<ChatState>('/chat'),
+  /** Keeps the model the chat starts with; '' goes back to the default (adr/0072). */
+  chatChooseModel: (model: string) => request<ChatState>('/chat/model', { method: 'PUT', body: json({ model }) }),
   /** One of the person's closed conversations, to read. */
   chatConversation: (id: string) => request<{ conversation: ChatConversation }>(`/chat/conversations/${encodeURIComponent(id)}`),
   /** Closes the open conversation; the next message opens a new one. */

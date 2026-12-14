@@ -1059,6 +1059,26 @@ export interface ModelChoices {
   /** The month the budget is for, as 2026-10. */
   month: string;
   budget_left_cents: number;
+  /** People may chat on model keys of their own (adr/0072). */
+  own_keys: boolean;
+}
+
+/** A provider the person keeps a key of their own for (adr/0072), and the
+ *  models it reaches. Never the key. */
+export interface OwnModelKey {
+  provider: 'anthropic' | 'gemini' | 'openai';
+  models: string[];
+  checked_at: string;
+  set_at: string;
+}
+
+/** The person's own model keys: whether the instance allows them, those
+ *  kept, and the model their chat starts with ('' for the default). */
+export interface OwnModelKeys {
+  allowed: boolean;
+  keys: OwnModelKey[];
+  providers: string[];
+  chosen: string;
 }
 
 /** One line of a person's own asks this month: which automation, which
@@ -1448,7 +1468,9 @@ export interface ChatTool {
   name: string;
   sentence: string;
   asks?: boolean;
-  state: 'running' | 'done' | 'refused' | 'waiting' | 'declined';
+  // local: handed to the desktop app, to run in a folder on the person's
+  // computer (docs/adr/0071).
+  state: 'running' | 'done' | 'refused' | 'waiting' | 'declined' | 'local';
   /** The page the call read, or changed when `changed` says so. */
   page?: ChatPageRef;
   changed?: boolean;
@@ -1690,6 +1712,9 @@ export interface ChatState {
   closed: { id: string; title: string; created_at: string; closed_at: string }[];
   models: string[];
   model: string;
+  /** The person may add model keys of their own in Settings (adr/0072);
+   *  models on them are named own:provider/model. */
+  own_keys?: boolean;
   budget: ChatBudget;
   /** Why the person cannot send now; "" when they can. */
   refusal: string;

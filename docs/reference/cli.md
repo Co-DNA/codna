@@ -592,6 +592,8 @@ No flags.
     	the model an automation that names none asks
   -json
     	print JSON
+  -own-keys string
+    	on lets people chat on model keys of their own, billed to them; off stops it
   -price string
     	a model's price in dollars per million tokens: provider/model=IN/OUT, such as openai/gpt-5.2=1.25/10; =0/0 removes a correction
 ```

@@ -56,6 +56,7 @@
   const html = (text: string) => renderMarkdown(text, 'output:chat', { noRemoteLoads: true }).html;
   const stateLabel: Record<ChatTool['state'], string> = {
     running: 'Running', done: 'Done', refused: 'Could not', waiting: 'Waits for you', declined: 'Not done',
+    local: 'Waits for the desktop app',
   };
   const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n).trimEnd() + '…' : s);
 
@@ -217,8 +218,8 @@
                       {:else}
                         <span class="sentence">{tool.sentence}</span>
                       {/if}
-                      {#if tool.state === 'refused'}
-                        {' '}<span class="state">Could not</span>
+                      {#if tool.state === 'refused' || tool.state === 'local'}
+                        {' '}<span class="state">{stateLabel[tool.state]}</span>
                       {:else}
                         <span class="sr-only">{stateLabel[tool.state]}</span>
                       {/if}
@@ -288,7 +289,7 @@
                   {:else}
                     <span class="sentence">{tool.sentence}</span>
                   {/if}
-                  {#if tool.state === 'declined' || tool.state === 'refused'}
+                  {#if tool.state === 'declined' || tool.state === 'refused' || tool.state === 'local'}
                     {' '}<span class="state">{stateLabel[tool.state]}</span>
                   {:else}
                     <span class="sr-only">{stateLabel[tool.state]}</span>

@@ -68,7 +68,8 @@ VALUES (sqlc.arg(id), sqlc.arg(conversation_id),
 RETURNING *;
 
 -- name: CreateChatUse :one
-INSERT INTO chat_uses (id, person_id, model, conversation_id) VALUES ($1, $2, $3, sqlc.narg(conversation_id))
+INSERT INTO chat_uses (id, person_id, model, conversation_id, own_key)
+VALUES ($1, $2, $3, sqlc.narg(conversation_id), sqlc.arg(own_key))
 RETURNING *;
 
 -- What a conversation's answers cost, for a sub-session's cap.
@@ -91,15 +92,16 @@ UPDATE chat_uses SET tools = array_append(tools, sqlc.arg(tool)::text) WHERE id 
 UPDATE chat_uses SET status = sqlc.arg(status), error = sqlc.narg(error), finished_at = now()
 WHERE id = sqlc.arg(id);
 
--- What a person's chat cost since a time.
+-- What a person's chat cost their budget since a time: not what ran on
+-- their own key (docs/adr/0072).
 -- name: ChatSpentBy :one
 SELECT coalesce(sum(cost_micros), 0)::bigint FROM chat_uses
-WHERE person_id = sqlc.arg(person_id) AND created_at >= sqlc.arg(since);
+WHERE person_id = sqlc.arg(person_id) AND created_at >= sqlc.arg(since) AND NOT own_key;
 
 -- What everyone's chat cost since a time, by person, for management.
 -- name: ChatSpentByPersonSince :many
 SELECT person_id, count(*)::int AS messages, coalesce(sum(cost_micros), 0)::bigint AS cost_micros
-FROM chat_uses WHERE created_at >= sqlc.arg(since)
+FROM chat_uses WHERE created_at >= sqlc.arg(since) AND NOT own_key
 GROUP BY person_id;
 
 -- name: ChatBudget :one
@@ -142,7 +144,7 @@ ORDER BY g.name, g.slug;
 SELECT m.group_id, count(u.id)::int AS messages, coalesce(sum(u.cost_micros), 0)::bigint AS cost_micros
 FROM chat_uses u
 JOIN group_members m ON m.user_id = u.person_id
-WHERE u.created_at >= sqlc.arg(since)
+WHERE u.created_at >= sqlc.arg(since) AND NOT u.own_key
 GROUP BY m.group_id;
 
 -- What everyone's chat cost since a time, by person and model.

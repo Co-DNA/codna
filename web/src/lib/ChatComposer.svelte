@@ -409,7 +409,8 @@
       {#if st && st.models.length > 1}
         <label class="model">
           <span class="sr-only">Model</span>
-          <select class="pick" bind:value={chat.model} disabled={chat.streaming}>
+          <select class="pick" bind:value={chat.model} disabled={chat.streaming}
+            onchange={() => api.chatChooseModel(chat.model).catch(() => {})}>
             {#each st.models as m (m)}<option value={m}>{modelName(m)}</option>{/each}
           </select>
         </label>
