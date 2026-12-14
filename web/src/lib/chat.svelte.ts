@@ -106,6 +106,9 @@ class ChatStore {
   /** Words asked from elsewhere (Home's box, the palette) while no message
    *  could go: the chat's message box takes them, so nothing typed is lost. */
   offered = $state<string | null>(null);
+  /** A message sent but not yet taken by the server: refused (three
+   *  answering already, say), it goes back into the message box. */
+  private unsent: string | null = null;
 
   private recordingsTaken: boolean | null = null;
   /** The conversation shown: chosen, or the latest open one. */
@@ -298,6 +301,7 @@ class ChatStore {
       case 'started':
         // The conversation the answer runs in: a new one, when this message
         // opened it. Known now, so what was measured is not forgotten.
+        this.unsent = null;
         this.conversation = e.conversation;
         if (this.fresh) {
           this.fresh = false;
@@ -361,6 +365,10 @@ class ChatStore {
         this.notice = { kind: 'failed', text: err instanceof Error ? err.message : String(err) };
       }
     } finally {
+      if (this.unsent !== null) {
+        this.offered = this.unsent;
+        this.unsent = null;
+      }
       this.count();
       this.streaming = false;
       this.controller = null;
@@ -464,6 +472,7 @@ class ChatStore {
     this.attachments = this.attachments.filter((a) => a.status === 'failed');
     this.seen();
     const to = this.fresh ? { new: true } : this.conversation ? { conversation: this.conversation } : {};
+    this.unsent = text;
     void this.run((signal) => api.chatSend(text, this.model, context, this.onEvent, signal, to));
   }
 
@@ -538,6 +547,7 @@ class ChatStore {
 
   private leave() {
     this.notice = null;
+    this.unsent = null;
     if (this.streaming) {
       // The run ends, and reads the chat again for what is chosen now.
       this.controller?.abort();
