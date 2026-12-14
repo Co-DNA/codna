@@ -12,6 +12,10 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 
 ### Added
 
+- A person can add an API key of their own for Anthropic, OpenAI or Gemini in Settings, once
+  management allows it (`codna model set --own-keys on`). Their chat then offers every model the key
+  reaches, billed by their provider and counted against no budget here (ADR 0071).
+- A person's chat remembers the model they chose, in the web app and the desktop app alike.
 - An AI tool connected over MCP, such as Claude Code, can start CoDNA sessions and wait for their
   reports: `start_session`, `list_sessions`, `wait_sessions`, `read_report`, `send_to_session` and
   `stop_session`. The person sees them in their chat under "Sessions from" the tool (ADR 0070).

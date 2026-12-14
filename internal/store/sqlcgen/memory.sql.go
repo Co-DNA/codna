@@ -110,7 +110,7 @@ func (q *Queries) ClaimChatMemoryNight(ctx context.Context, arg ClaimChatMemoryN
 
 const createMemoryChatUse = `-- name: CreateMemoryChatUse :one
 INSERT INTO chat_uses (id, person_id, model, purpose) VALUES ($1, $2, $3, 'memory')
-RETURNING id, person_id, model, calls, tools, tokens_in, tokens_out, cost_micros, status, error, created_at, finished_at, agent_id, purpose, changed, improvement_id, conversation_id
+RETURNING id, person_id, model, calls, tools, tokens_in, tokens_out, cost_micros, status, error, created_at, finished_at, agent_id, purpose, changed, improvement_id, conversation_id, own_key
 `
 
 type CreateMemoryChatUseParams struct {
@@ -140,6 +140,7 @@ func (q *Queries) CreateMemoryChatUse(ctx context.Context, arg CreateMemoryChatU
 		&i.Changed,
 		&i.ImprovementID,
 		&i.ConversationID,
+		&i.OwnKey,
 	)
 	return i, err
 }

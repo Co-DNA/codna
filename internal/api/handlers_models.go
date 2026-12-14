@@ -30,13 +30,15 @@ type modelsView struct {
 	Prices    map[string]model.Price `json:"prices"`
 	Month     string                 `json:"month"`
 	LeftCents int64                  `json:"budget_left_cents"`
+	// OwnKeys lets people bring keys of their own (docs/adr/0071).
+	OwnKeys bool `json:"own_keys"`
 }
 
 func viewModels(st model.Settings) modelsView {
 	left := st.BudgetCents - (st.SpentMicros+9999)/10000
 	return modelsView{
 		On: st.On, Allowed: st.Allowed, Default: st.Default, Prices: st.Prices,
-		Month: st.Month.Format("2006-01"), LeftCents: max(left, 0),
+		Month: st.Month.Format("2006-01"), LeftCents: max(left, 0), OwnKeys: st.OwnKeys,
 	}
 }
 
@@ -100,13 +102,14 @@ func (s *Server) handleSetModels(w http.ResponseWriter, r *http.Request) {
 		Default     *string                `json:"default"`
 		BudgetCents *int64                 `json:"budget_cents"`
 		Prices      map[string]model.Price `json:"prices"`
+		OwnKeys     *bool                  `json:"own_keys"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	st, err := s.models.Set(r.Context(), ActorFrom(r.Context()), model.Change{
-		Allowed: req.Allowed, Default: req.Default, BudgetCents: req.BudgetCents, Prices: req.Prices,
+		Allowed: req.Allowed, Default: req.Default, BudgetCents: req.BudgetCents, Prices: req.Prices, OwnKeys: req.OwnKeys,
 	})
 	if err != nil {
 		s.fail(w, r, err)
@@ -171,4 +174,66 @@ func (s *Server) handleOwnModelUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"since": since, "uses": uses})
+}
+
+// A person's own model keys (docs/adr/0071): which providers they keep one
+// for and the models each reaches, never a key; set, checked again and
+// removed by the person alone.
+
+func (s *Server) handleOwnModelKeys(w http.ResponseWriter, r *http.Request) {
+	if !s.modelsOn(w, r) {
+		return
+	}
+	actor := ActorFrom(r.Context())
+	allowed, keys, err := s.models.OwnKeys(r.Context(), actor)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	chosen, err := s.models.ModelChoice(r.Context(), actor.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"allowed": allowed, "keys": keys, "providers": model.ConverseProviders, "chosen": chosen})
+}
+
+func (s *Server) handleSetOwnModelKey(w http.ResponseWriter, r *http.Request) {
+	if !s.modelsOn(w, r) {
+		return
+	}
+	var req struct {
+		Key string `json:"key"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if _, err := s.models.SetOwnKey(r.Context(), ActorFrom(r.Context()), r.PathValue("provider"), req.Key); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.handleOwnModelKeys(w, r)
+}
+
+func (s *Server) handleCheckOwnModelKey(w http.ResponseWriter, r *http.Request) {
+	if !s.modelsOn(w, r) {
+		return
+	}
+	if _, err := s.models.CheckOwnKey(r.Context(), ActorFrom(r.Context()), r.PathValue("provider")); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.handleOwnModelKeys(w, r)
+}
+
+func (s *Server) handleRemoveOwnModelKey(w http.ResponseWriter, r *http.Request) {
+	if !s.modelsOn(w, r) {
+		return
+	}
+	if err := s.models.RemoveOwnKey(r.Context(), ActorFrom(r.Context()), r.PathValue("provider")); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.handleOwnModelKeys(w, r)
 }

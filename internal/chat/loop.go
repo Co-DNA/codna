@@ -215,7 +215,8 @@ func (s *Service) decide(ctx context.Context, actor domain.Actor, conv sqlcgen.C
 		return fmt.Errorf("reach CoDNA's tools: %w", err)
 	}
 	defer session.Close()
-	use, err := s.store.CreateChatUse(ctx, sqlcgen.CreateChatUseParams{ID: uuid.Must(uuid.NewV7()), PersonID: actor.ID, Model: w.Model, ConversationID: &convID})
+	_, own := model.IsOwn(w.Model)
+	use, err := s.store.CreateChatUse(ctx, sqlcgen.CreateChatUseParams{ID: uuid.Must(uuid.NewV7()), PersonID: actor.ID, Model: w.Model, ConversationID: &convID, OwnKey: own})
 	if err != nil {
 		return fmt.Errorf("record the message: %w", err)
 	}
@@ -308,34 +309,89 @@ func finishWaitingIn(ctx context.Context, q *sqlcgen.Queries, convID uuid.UUID, 
 }
 
 // ready says which model a person's message goes to and its price, or why
-// it cannot be sent.
+// it cannot be sent. An empty ref is the model the person chose to start
+// with, or else the first they may use. A model on the person's own key
+// (docs/adr/0071) is checked against their keys, not against any budget:
+// their provider bills them.
 func (s *Service) ready(ctx context.Context, actor domain.Actor, ref string) (string, model.Price, error) {
 	st, err := s.models.Settings(ctx)
 	if err != nil {
 		return "", model.Price{}, err
 	}
-	models, err := s.modelsFor(ctx, actor.ID, st)
+	c, err := s.choices(ctx, actor, st)
 	if err != nil {
 		return "", model.Price{}, err
 	}
+	models := c.all()
 	if len(models) == 0 {
-		return "", model.Price{}, domain.Invalid("no model is ready for the chat yet; management allows one and adds its provider's key")
+		if c.refusal != "" {
+			return "", model.Price{}, domain.Invalid("%s", c.refusal)
+		}
+		return "", model.Price{}, domain.Invalid("no model is ready for the chat yet; management allows one and adds its provider's key, or lets you add your own")
 	}
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		ref = models[0]
+		ref = c.start(models)
 	}
 	if !slices.Contains(models, ref) {
+		if c.refusal != "" && slices.Contains(c.instanceAll, ref) {
+			return "", model.Price{}, domain.Invalid("%s", c.refusal)
+		}
 		return "", model.Price{}, domain.Invalid("%s is not among your chat's models: %s", ref, strings.Join(models, ", "))
+	}
+	if _, own := model.IsOwn(ref); own {
+		return ref, s.models.OwnPrice(ctx, ref), nil
+	}
+	return ref, st.Prices[ref], nil
+}
+
+// modelChoices are the models a person may chat with now: the instance's,
+// unless a budget refuses them, then those on their own keys.
+type modelChoices struct {
+	instance []string
+	// instanceAll are the instance's models whether a budget refuses them
+	// or not.
+	instanceAll []string
+	own         []string
+	// refusal is why the instance's models cannot be used now.
+	refusal string
+	// chosen is the model the person chose to start with, if any.
+	chosen string
+}
+
+func (c modelChoices) all() []string {
+	return append(slices.Clone(c.instance), c.own...)
+}
+
+// start is the model a new message goes to: the person's choice while they
+// may still use it, otherwise the first.
+func (c modelChoices) start(models []string) string {
+	if c.chosen != "" && slices.Contains(models, c.chosen) {
+		return c.chosen
+	}
+	return models[0]
+}
+
+func (s *Service) choices(ctx context.Context, actor domain.Actor, st model.Settings) (modelChoices, error) {
+	var c modelChoices
+	var err error
+	if c.instanceAll, err = s.modelsFor(ctx, actor.ID, st); err != nil {
+		return c, err
 	}
 	b, err := s.budgetOf(ctx, actor.ID)
 	if err != nil {
-		return "", model.Price{}, err
+		return c, err
 	}
-	if reason := refusal(b, st); reason != "" {
-		return "", model.Price{}, domain.Invalid("%s", reason)
+	if c.refusal = refusal(b, st); c.refusal == "" {
+		c.instance = c.instanceAll
 	}
-	return ref, st.Prices[ref], nil
+	if c.own, err = s.models.OwnModels(ctx, actor.ID); err != nil {
+		return c, err
+	}
+	if c.chosen, err = s.models.ModelChoice(ctx, actor.ID); err != nil {
+		return c, err
+	}
+	return c, nil
 }
 
 // run is the loop: the model is called with the conversation so far, the
@@ -354,7 +410,8 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 	if sub {
 		maxCalls = MaxSubToolCalls
 	}
-	use, err := s.store.CreateChatUse(ctx, sqlcgen.CreateChatUseParams{ID: uuid.Must(uuid.NewV7()), PersonID: actor.ID, Model: ref, ConversationID: &convID})
+	_, own := model.IsOwn(ref)
+	use, err := s.store.CreateChatUse(ctx, sqlcgen.CreateChatUseParams{ID: uuid.Must(uuid.NewV7()), PersonID: actor.ID, Model: ref, ConversationID: &convID, OwnKey: own})
 	if err != nil {
 		return fmt.Errorf("record the message: %w", err)
 	}
@@ -399,7 +456,7 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 		if err != nil {
 			return err
 		}
-		if reason := refusal(b, st); reason != "" {
+		if reason := refusal(b, st); reason != "" && !own {
 			s.finish(ctx, use.ID, "stopped", reason)
 			emit(Event{Type: EventStopped, Reason: reason, Budget: &b})
 			return nil
@@ -417,7 +474,7 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 			return err
 		}
 		sent, _ := fit(msgs)
-		turn := model.Turn{Model: ref, Frame: frame, Tools: specs, Messages: plain(sent)}
+		turn := model.Turn{Model: ref, Frame: frame, Tools: specs, Messages: plain(sent), Owner: actor.ID}
 		var written strings.Builder
 		reply, err := s.models.Converse(ctx, turn, price, func(text string) {
 			written.WriteString(text)

@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/Co-DNA/codna/internal/version"
 )
 
@@ -76,6 +78,9 @@ type Turn struct {
 	Messages []Message
 	// MaxTokens bounds the answer; 0 is MaxOutputTokens.
 	MaxTokens int
+	// Owner is whose own key the call runs on, when Model is an own:
+	// reference (docs/adr/0071).
+	Owner uuid.UUID
 }
 
 // How a call stopped.
@@ -154,6 +159,14 @@ func CanConverse(ref string) bool { return slices.Contains(ConverseProviders, pr
 // Converse makes one call, streaming the model's text to onText as it comes.
 // The price is the model's, as Settings has it.
 func (s *Service) Converse(ctx context.Context, t Turn, price Price, onText func(string)) (Reply, error) {
+	if m, own := IsOwn(t.Model); own {
+		t.Model = m
+		key, err := s.ownKey(ctx, t.Owner, provider(m))
+		if err != nil || t.Owner == uuid.Nil {
+			return Reply{}, &ConverseError{Reason: fmt.Sprintf("you keep no %s key here any more", providerNames[provider(m)])}
+		}
+		return s.converse(ctx, key, t, price, onText)
+	}
 	key, err := s.key(ctx, provider(t.Model))
 	if err != nil {
 		return Reply{}, &ConverseError{Reason: fmt.Sprintf("this instance has no %s key", providerNames[provider(t.Model)])}

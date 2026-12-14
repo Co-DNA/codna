@@ -9,7 +9,7 @@
   import { toast } from '$lib/toast.svelte';
   import { dollars, spent, tokens } from '$lib/money';
   import { ask } from '$lib/confirm.svelte';
-  import { ApiError, type Group, type ModelChoices, type ModelUse, type Space, type Voice } from '$lib/types';
+  import { ApiError, type Group, type ModelChoices, type ModelUse, type OwnModelKeys, type Space, type Voice } from '$lib/types';
 
   /** Settings for oneself. Running the instance is not here, or anywhere in
    *  this UI: it is the organization's managers', with a management token. */
@@ -109,6 +109,52 @@
   });
   const modelTotal = $derived((modelUses ?? []).reduce((n, u) => n + u.cost_micros, 0));
 
+  // Model keys of the person's own (adr/0071): their chat may then talk to
+  // the models each reaches, billed to them by the provider. Shown once the
+  // instance allows it. A key is sent once and never shown again.
+  const providerNames: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', gemini: 'Google Gemini' };
+  const keyHints: Record<string, string> = {
+    anthropic: 'console.anthropic.com → API keys',
+    openai: 'platform.openai.com → API keys',
+    gemini: 'aistudio.google.com → Get API key',
+  };
+  let ownKeys = $state<OwnModelKeys | null>(null);
+  let keyDraft = $state<Record<string, string>>({});
+  let keyBusy = $state<string | null>(null);
+  let keyError = $state<Record<string, string>>({});
+  $effect(() => {
+    api.ownModelKeys().then((r) => (ownKeys = r)).catch(() => (ownKeys = null));
+  });
+  const keyOf = (p: string) => ownKeys?.keys.find((k) => k.provider === p);
+  async function keyAction(p: string, run: () => Promise<OwnModelKeys>, done: string) {
+    keyBusy = p;
+    keyError = { ...keyError, [p]: '' };
+    try {
+      ownKeys = await run();
+      keyDraft = { ...keyDraft, [p]: '' };
+      toast.success(done);
+    } catch (err) {
+      keyError = { ...keyError, [p]: err instanceof ApiError ? err.message : 'That did not work. Try again.' };
+    } finally {
+      keyBusy = null;
+    }
+  }
+  function saveKey(e: SubmitEvent, p: string) {
+    e.preventDefault();
+    const key = (keyDraft[p] ?? '').trim();
+    if (!key) return;
+    keyAction(p, () => api.setOwnModelKey(p, key), `${providerNames[p]} key kept. Its models are in your chat.`);
+  }
+  async function removeKey(p: string) {
+    const ok = await ask({
+      title: `Remove your ${providerNames[p]} key?`,
+      body: 'Your chat stops offering its models. The key is forgotten here; it still works at the provider until you revoke it there.',
+      confirmLabel: 'Remove',
+      danger: true,
+    });
+    if (ok) keyAction(p, () => api.removeOwnModelKey(p), `${providerNames[p]} key removed.`);
+  }
+
   // The groups this person is in: what is shared with one reaches them.
   let myGroups = $state<Group[] | null>(null);
   $effect(() => {
@@ -192,6 +238,46 @@
       <p class="muted small">
         What is shared with a group reaches everyone in it. <a href="/groups">All groups, and who is in them</a>
       </p>
+    </section>
+  {/if}
+
+  {#if ownKeys?.allowed}
+    <section data-testid="own-model-keys">
+      <h2>Your AI keys</h2>
+      <p class="muted small">
+        Add an API key of your own and the chat can answer with any model it reaches. Your provider bills you for
+        those answers, so they use none of the chat budget here. A key is kept sealed and never shown again.
+      </p>
+      <ul class="keys">
+        {#each ownKeys.providers as p (p)}
+          {@const k = keyOf(p)}
+          <li>
+            <div class="key-head">
+              <strong>{providerNames[p] ?? p}</strong>
+              {#if k}
+                <span class="faint small">· {k.models.length} {k.models.length === 1 ? 'model' : 'models'}, checked {new Date(k.checked_at).toLocaleDateString()}</span>
+                <span class="grow"></span>
+                <button class="btn small" disabled={keyBusy === p}
+                  onclick={() => keyAction(p, () => api.checkOwnModelKey(p), `Checked: the ${providerNames[p]} key works.`)}>Check again</button>
+                <button class="btn small" disabled={keyBusy === p} onclick={() => removeKey(p)}>Remove</button>
+              {/if}
+            </div>
+            {#if k}
+              <p class="faint small mono">{k.models.join(', ')}</p>
+            {:else}
+              <form class="key-form" onsubmit={(e) => saveKey(e, p)}>
+                <input type="password" autocomplete="off" spellcheck="false" placeholder="API key"
+                  aria-label="{providerNames[p]} API key" bind:value={keyDraft[p]} />
+                <button class="btn small" type="submit" disabled={keyBusy === p || !(keyDraft[p] ?? '').trim()}>
+                  {keyBusy === p ? 'Checking…' : 'Add'}
+                </button>
+              </form>
+              <p class="faint small">From {keyHints[p]}.</p>
+            {/if}
+            {#if keyError[p]}<p class="notice notice-error" role="alert">{keyError[p]}</p>{/if}
+          </li>
+        {/each}
+      </ul>
     </section>
   {/if}
 
@@ -305,4 +391,10 @@
   .voice { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
   .voice .btn { align-self: auto; }
   .uses { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); overflow-wrap: anywhere; }
+  .keys { list-style: none; padding: 0; margin: 0.5rem 0 0; display: grid; gap: 0.9rem; }
+  .key-head { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
+  .key-head .grow { flex: 1; }
+  .key-form { display: flex; gap: 0.5rem; margin-top: 0.35rem; }
+  .key-form input { flex: 1; min-width: 0; }
+  .keys .mono { margin: 0.25rem 0 0; overflow-wrap: anywhere; }
 </style>

@@ -382,6 +382,11 @@ func (s *Server) routes() []route {
 		// asked this month (adr/0026).
 		{"GET /api/models", content, s.handleModels},
 		{"GET /api/models/usage", content, s.handleOwnModelUsage},
+		// A person's own model keys (adr/0071): never read back.
+		{"GET /api/me/model-keys", content, s.handleOwnModelKeys},
+		{"PUT /api/me/model-keys/{provider}", content, s.handleSetOwnModelKey},
+		{"POST /api/me/model-keys/{provider}/check", content, s.handleCheckOwnModelKey},
+		{"DELETE /api/me/model-keys/{provider}", content, s.handleRemoveOwnModelKey},
 		{"POST /api/connections", content, s.handleCreateConnection},
 		{"GET /api/connections/{ref}", content, s.handleGetConnection},
 		{"PATCH /api/connections/{ref}", content, s.handleUpdateConnection},
@@ -464,6 +469,8 @@ func (s *Server) routes() []route {
 		{"POST /api/chat/messages", content, s.handleChatSend},
 		{"POST /api/chat/decide", content, s.handleChatDecide},
 		{"POST /api/chat/start-over", content, s.handleChatStartOver},
+		// The model the chat starts with (adr/0071).
+		{"PUT /api/chat/model", content, s.handleChatModel},
 		// The chat's memory (adr/0052): an answer marked wrong, memory on
 		// or off, last night undone, its note put away.
 		{"POST /api/chat/wrong", content, s.handleChatWrong},

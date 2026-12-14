@@ -104,6 +104,8 @@ type Settings struct {
 	// dollar, and Month the month it is.
 	SpentMicros int64     `json:"spent_micros"`
 	Month       time.Time `json:"month"`
+	// OwnKeys lets people bring keys of their own (docs/adr/0071).
+	OwnKeys bool `json:"own_keys"`
 }
 
 // Service keeps the keys and settings, and asks.
@@ -208,6 +210,9 @@ func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	for _, k := range keys {
 		out.Keys[k.Provider] = k.UpdatedAt
 	}
+	if out.OwnKeys, err = s.ownKeysOn(ctx); err != nil {
+		return Settings{}, err
+	}
 	out.Month = monthStart(s.now())
 	if out.SpentMicros, err = s.store.ModelSpentSince(ctx, out.Month); err != nil {
 		return Settings{}, fmt.Errorf("read what the month's asks cost: %w", err)
@@ -229,6 +234,8 @@ type Change struct {
 	// Prices corrects or adds list prices, by model; a zero price removes a
 	// correction.
 	Prices map[string]Price
+	// OwnKeys lets people bring keys of their own, or stops them.
+	OwnKeys *bool
 }
 
 // Set changes the settings. Management only, and audited.
@@ -294,8 +301,16 @@ func (s *Service) Set(ctx context.Context, actor domain.Actor, ch Change) (Setti
 		writes[settingPrices] = string(raw)
 		details["prices"] = corrected
 	}
+	if ch.OwnKeys != nil {
+		v := "off"
+		if *ch.OwnKeys {
+			v = "on"
+		}
+		writes[settingOwnKeys] = v
+		details["own_keys"] = *ch.OwnKeys
+	}
 	if len(writes) == 0 {
-		return Settings{}, domain.Invalid("nothing to change: the allowed models, the default, the budget or a price")
+		return Settings{}, domain.Invalid("nothing to change: the allowed models, the default, the budget, a price or own keys")
 	}
 	err := s.store.Tx(ctx, func(q *sqlcgen.Queries) error {
 		for k, v := range writes {

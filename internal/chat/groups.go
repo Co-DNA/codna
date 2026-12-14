@@ -209,3 +209,26 @@ func (s *Service) findGroup(ctx context.Context, which string) (sqlcgen.Group, e
 	}
 	return g, err
 }
+
+// ChooseModel keeps the model the person's chat starts with, among those
+// they may use now; "" goes back to the default (docs/adr/0071).
+func (s *Service) ChooseModel(ctx context.Context, actor domain.Actor, ref string) error {
+	if err := person(actor); err != nil {
+		return err
+	}
+	ref = strings.TrimSpace(ref)
+	if ref != "" {
+		st, err := s.models.Settings(ctx)
+		if err != nil {
+			return err
+		}
+		c, err := s.choices(ctx, actor, st)
+		if err != nil {
+			return err
+		}
+		if models := c.all(); !slices.Contains(models, ref) && !slices.Contains(c.instanceAll, ref) {
+			return domain.Invalid("%s is not among your chat's models: %s", ref, strings.Join(models, ", "))
+		}
+	}
+	return s.models.SetModelChoice(ctx, actor.ID, ref)
+}

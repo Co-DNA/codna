@@ -284,7 +284,7 @@ func (q *Queries) ChatMessages(ctx context.Context, conversationID uuid.UUID) ([
 
 const chatSpentBy = `-- name: ChatSpentBy :one
 SELECT coalesce(sum(cost_micros), 0)::bigint FROM chat_uses
-WHERE person_id = $1 AND created_at >= $2
+WHERE person_id = $1 AND created_at >= $2 AND NOT own_key
 `
 
 type ChatSpentByParams struct {
@@ -292,7 +292,8 @@ type ChatSpentByParams struct {
 	Since    time.Time
 }
 
-// What a person's chat cost since a time.
+// What a person's chat cost their budget since a time: not what ran on
+// their own key (docs/adr/0071).
 func (q *Queries) ChatSpentBy(ctx context.Context, arg ChatSpentByParams) (int64, error) {
 	row := q.db.QueryRow(ctx, chatSpentBy, arg.PersonID, arg.Since)
 	var column_1 int64
@@ -304,7 +305,7 @@ const chatSpentByGroupSince = `-- name: ChatSpentByGroupSince :many
 SELECT m.group_id, count(u.id)::int AS messages, coalesce(sum(u.cost_micros), 0)::bigint AS cost_micros
 FROM chat_uses u
 JOIN group_members m ON m.user_id = u.person_id
-WHERE u.created_at >= $1
+WHERE u.created_at >= $1 AND NOT u.own_key
 GROUP BY m.group_id
 `
 
@@ -390,7 +391,7 @@ func (q *Queries) ChatSpentByPersonModelSince(ctx context.Context, since time.Ti
 
 const chatSpentByPersonSince = `-- name: ChatSpentByPersonSince :many
 SELECT person_id, count(*)::int AS messages, coalesce(sum(cost_micros), 0)::bigint AS cost_micros
-FROM chat_uses WHERE created_at >= $1
+FROM chat_uses WHERE created_at >= $1 AND NOT own_key
 GROUP BY person_id
 `
 
@@ -724,8 +725,9 @@ func (q *Queries) CreateChatConversationFrom(ctx context.Context, arg CreateChat
 }
 
 const createChatUse = `-- name: CreateChatUse :one
-INSERT INTO chat_uses (id, person_id, model, conversation_id) VALUES ($1, $2, $3, $4)
-RETURNING id, person_id, model, calls, tools, tokens_in, tokens_out, cost_micros, status, error, created_at, finished_at, agent_id, purpose, changed, improvement_id, conversation_id
+INSERT INTO chat_uses (id, person_id, model, conversation_id, own_key)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, person_id, model, calls, tools, tokens_in, tokens_out, cost_micros, status, error, created_at, finished_at, agent_id, purpose, changed, improvement_id, conversation_id, own_key
 `
 
 type CreateChatUseParams struct {
@@ -733,6 +735,7 @@ type CreateChatUseParams struct {
 	PersonID       uuid.UUID
 	Model          string
 	ConversationID *uuid.UUID
+	OwnKey         bool
 }
 
 func (q *Queries) CreateChatUse(ctx context.Context, arg CreateChatUseParams) (ChatUse, error) {
@@ -741,6 +744,7 @@ func (q *Queries) CreateChatUse(ctx context.Context, arg CreateChatUseParams) (C
 		arg.PersonID,
 		arg.Model,
 		arg.ConversationID,
+		arg.OwnKey,
 	)
 	var i ChatUse
 	err := row.Scan(
@@ -761,6 +765,7 @@ func (q *Queries) CreateChatUse(ctx context.Context, arg CreateChatUseParams) (C
 		&i.Changed,
 		&i.ImprovementID,
 		&i.ConversationID,
+		&i.OwnKey,
 	)
 	return i, err
 }

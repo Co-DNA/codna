@@ -55,7 +55,7 @@ func (q *Queries) CountKeeperProposalsHeld(ctx context.Context, personID uuid.UU
 
 const createKeeperChatUse = `-- name: CreateKeeperChatUse :one
 INSERT INTO chat_uses (id, person_id, model, purpose) VALUES ($1, $2, $3, 'keeper')
-RETURNING id, person_id, model, calls, tools, tokens_in, tokens_out, cost_micros, status, error, created_at, finished_at, agent_id, purpose, changed, improvement_id, conversation_id
+RETURNING id, person_id, model, calls, tools, tokens_in, tokens_out, cost_micros, status, error, created_at, finished_at, agent_id, purpose, changed, improvement_id, conversation_id, own_key
 `
 
 type CreateKeeperChatUseParams struct {
@@ -85,6 +85,7 @@ func (q *Queries) CreateKeeperChatUse(ctx context.Context, arg CreateKeeperChatU
 		&i.Changed,
 		&i.ImprovementID,
 		&i.ConversationID,
+		&i.OwnKey,
 	)
 	return i, err
 }
