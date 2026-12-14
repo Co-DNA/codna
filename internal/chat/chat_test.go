@@ -72,11 +72,26 @@ type provider struct {
 	// pick, when set, chooses the script for a call from what it was sent,
 	// for answers that run side by side; nil falls back to scripts.
 	pick func(sent string) []string
+	// keys are the API keys the calls came with, in order.
+	keys []string
 }
 
 func (p *provider) serve(t *testing.T) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
+			// Which models a person's own key reaches (docs/adr/0072).
+			if r.Header.Get("x-api-key") == "sk-ant-refused" {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = io.WriteString(w, `{"error":{"message":"invalid x-api-key"}}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"data":[{"id":"claude-opus-5-5"},{"id":"claude-sonnet-5-5"}]}`)
+			return
+		}
 		raw, _ := io.ReadAll(r.Body)
+		p.mu.Lock()
+		p.keys = append(p.keys, r.Header.Get("x-api-key"))
+		p.mu.Unlock()
 		var body map[string]any
 		_ = json.Unmarshal(raw, &body)
 		p.mu.Lock()

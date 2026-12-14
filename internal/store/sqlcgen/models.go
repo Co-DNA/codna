@@ -646,6 +646,7 @@ type ChatUse struct {
 	Changed        *bool
 	ImprovementID  *uuid.UUID
 	ConversationID *uuid.UUID
+	OwnKey         bool
 }
 
 type Comment struct {
@@ -1246,6 +1247,21 @@ type OauthSignin struct {
 	PersonID       uuid.UUID
 	VerifierSealed []byte
 	CreatedAt      time.Time
+}
+
+type PersonModelChoice struct {
+	PersonID  uuid.UUID
+	Model     string
+	UpdatedAt time.Time
+}
+
+type PersonModelKey struct {
+	PersonID  uuid.UUID
+	Provider  string
+	KeySealed []byte
+	Models    []string
+	CheckedAt time.Time
+	UpdatedAt time.Time
 }
 
 type Question struct {

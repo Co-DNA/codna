@@ -77,5 +77,6 @@ person to question a decision deserves to know it was already considered.
 | [0069](0069-a-desktop-app-signs-in-through-the-browser.md) | A desktop app signs in through the person's browser, single sign-on included, and gets a session of its own | Proposed |
 | [0070](0070-chat-answers-run-on-the-server-and-a-person-keeps-several-sessions.md) | Chat answers run on the server, a person keeps several sessions, and a session can start sub-sessions that change pages without asking | Accepted; phase 1 built: answers run on the server, under a lease, and a window follows them again |
 | [0071](0071-the-desktop-chat-works-in-a-folder-on-the-persons-computer.md) | The desktop app's chat works in a folder on the person's computer: the app runs the local tools the model calls, and a change there waits for the person | Proposed; built |
+| [0072](0072-a-person-can-bring-their-own-model-keys.md) | A person can bring their own model keys, and choose the model their chat starts with | Accepted; built for the chat |
 
 Format: Context · Decision · Consequences · Alternatives rejected.

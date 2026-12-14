@@ -394,7 +394,10 @@ each member, so a person in two groups counts in both. Every change is audited, 
 `chat.group` or `chat.review`.
 
 The instance's keys, models and model budget are set as for automations, with
-`/api/manage/model`. An instance that has the chat lists `chat` among its capabilities on
+`/api/manage/model`. `codna model set --own-keys on` (or `"own_keys": true`) lets each person add
+API keys of their own in Settings; their chat then offers the models those keys reach, as
+`own:provider/model`, paid by their provider and counted against no budget here
+([adr/0072](adr/0072-a-person-can-bring-their-own-model-keys.md)). An instance that has the chat lists `chat` among its capabilities on
 `GET /api/instance`, and `chat_groups` once groups can be given a model and a budget; the hosted
 console sets both on the instance's Models tab.
 
@@ -406,6 +409,9 @@ console sets both on the instance's Models tab.
 | `POST /api/chat/messages` | `{"text", "model", "context", "conversation", "new"}`: sends a message to the open conversation named, to a new one with `"new": true`, or with neither to the latest open one; `context` is `{"document": id, "selection", "folder": "space:path", "pages": [{"document": id, "added": true}]}`, what the person is looking at and the pages the message points to (`added` when they were just filed into raw) |
 | `POST /api/chat/decide` | `{"decisions": [{"id", "do"}], "conversation"}`: Do it or Don't for changes that wait in that conversation, or without one in the latest open one that waits |
 | `POST /api/chat/start-over` | Closes the latest open conversation |
+| `PUT /api/chat/model` | `{"model"}`: the model the person's chat starts with, theirs or the instance's; `""` goes back to the default |
+| `GET /api/me/model-keys` | Whether the person may add keys of their own, those they keep with the models each reaches (never a key), and their chosen model |
+| `PUT /api/me/model-keys/{provider}` | `{"key"}`: keeps the person's key for anthropic, openai or gemini, once the provider lists the models it reaches; `POST …/check` asks again, `DELETE` forgets it |
 | `POST /api/chat/wrong` | `{"message", "wrong", "note"}`: marks one of the person's answers wrong, or takes the mark away |
 | `POST /api/chat/memory` | `{"on", "empty"}`: the person's memory on or off; off with `empty`, the page is emptied too |
 | `POST /api/chat/memory/undo` | Restores the memory page to before the last night |

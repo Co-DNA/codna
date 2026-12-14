@@ -111,6 +111,32 @@ func (q *Queries) DeleteModelKey(ctx context.Context, provider string) (int64, e
 	return result.RowsAffected(), nil
 }
 
+const deletePersonModelChoice = `-- name: DeletePersonModelChoice :exec
+DELETE FROM person_model_choice WHERE person_id = $1
+`
+
+func (q *Queries) DeletePersonModelChoice(ctx context.Context, personID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deletePersonModelChoice, personID)
+	return err
+}
+
+const deletePersonModelKey = `-- name: DeletePersonModelKey :execrows
+DELETE FROM person_model_keys WHERE person_id = $1 AND provider = $2
+`
+
+type DeletePersonModelKeyParams struct {
+	PersonID uuid.UUID
+	Provider string
+}
+
+func (q *Queries) DeletePersonModelKey(ctx context.Context, arg DeletePersonModelKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePersonModelKey, arg.PersonID, arg.Provider)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const finishModelAsk = `-- name: FinishModelAsk :exec
 UPDATE model_asks SET
     status = $1, attempts = $2,
@@ -187,6 +213,29 @@ func (q *Queries) GetModelKey(ctx context.Context, provider string) (ModelKey, e
 	row := q.db.QueryRow(ctx, getModelKey, provider)
 	var i ModelKey
 	err := row.Scan(&i.Provider, &i.KeySealed, &i.UpdatedAt)
+	return i, err
+}
+
+const getPersonModelKey = `-- name: GetPersonModelKey :one
+SELECT person_id, provider, key_sealed, models, checked_at, updated_at FROM person_model_keys WHERE person_id = $1 AND provider = $2
+`
+
+type GetPersonModelKeyParams struct {
+	PersonID uuid.UUID
+	Provider string
+}
+
+func (q *Queries) GetPersonModelKey(ctx context.Context, arg GetPersonModelKeyParams) (PersonModelKey, error) {
+	row := q.db.QueryRow(ctx, getPersonModelKey, arg.PersonID, arg.Provider)
+	var i PersonModelKey
+	err := row.Scan(
+		&i.PersonID,
+		&i.Provider,
+		&i.KeySealed,
+		&i.Models,
+		&i.CheckedAt,
+		&i.UpdatedAt,
+	)
 	return i, err
 }
 
@@ -336,12 +385,13 @@ func (q *Queries) ModelKeyProviders(ctx context.Context) ([]ModelKeyProvidersRow
 
 const modelSpentSince = `-- name: ModelSpentSince :one
 SELECT (coalesce((SELECT sum(a.cost_micros) FROM model_asks a WHERE a.created_at >= $1), 0)
-      + coalesce((SELECT sum(c.cost_micros) FROM chat_uses c WHERE c.created_at >= $1), 0)
+      + coalesce((SELECT sum(c.cost_micros) FROM chat_uses c WHERE c.created_at >= $1 AND NOT c.own_key), 0)
       + coalesce((SELECT sum(e.cost_micros) FROM embedding_uses e WHERE e.day >= ($1::timestamptz)::date), 0))::bigint
 `
 
 // What the instance spent since a time, at list price: every ask that
-// finished, every message in a person's chat (docs/adr/0050), and what
+// finished, every message in a person's chat (docs/adr/0050) but those on
+// the person's own key (docs/adr/0072), and what
 // embedding pages and queries cost (docs/adr/0064), which the instance's
 // budget covers too.
 func (q *Queries) ModelSpentSince(ctx context.Context, since time.Time) (int64, error) {
@@ -470,6 +520,55 @@ func (q *Queries) ModelUsageSince(ctx context.Context, since time.Time) ([]Model
 	return items, nil
 }
 
+const personModelChoice = `-- name: PersonModelChoice :one
+SELECT model FROM person_model_choice WHERE person_id = $1
+`
+
+func (q *Queries) PersonModelChoice(ctx context.Context, personID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, personModelChoice, personID)
+	var model string
+	err := row.Scan(&model)
+	return model, err
+}
+
+const personModelKeys = `-- name: PersonModelKeys :many
+SELECT provider, models, checked_at, updated_at FROM person_model_keys
+WHERE person_id = $1 ORDER BY provider
+`
+
+type PersonModelKeysRow struct {
+	Provider  string
+	Models    []string
+	CheckedAt time.Time
+	UpdatedAt time.Time
+}
+
+// Never the key.
+func (q *Queries) PersonModelKeys(ctx context.Context, personID uuid.UUID) ([]PersonModelKeysRow, error) {
+	rows, err := q.db.Query(ctx, personModelKeys, personID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PersonModelKeysRow{}
+	for rows.Next() {
+		var i PersonModelKeysRow
+		if err := rows.Scan(
+			&i.Provider,
+			&i.Models,
+			&i.CheckedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setModelKey = `-- name: SetModelKey :exec
 
 INSERT INTO model_keys (provider, key_sealed) VALUES ($1, $2)
@@ -484,5 +583,62 @@ type SetModelKeyParams struct {
 // A model a script asks (docs/adr/0026): provider keys, and every ask.
 func (q *Queries) SetModelKey(ctx context.Context, arg SetModelKeyParams) error {
 	_, err := q.db.Exec(ctx, setModelKey, arg.Provider, arg.KeySealed)
+	return err
+}
+
+const setPersonModelChoice = `-- name: SetPersonModelChoice :exec
+INSERT INTO person_model_choice (person_id, model) VALUES ($1, $2)
+ON CONFLICT (person_id) DO UPDATE SET model = EXCLUDED.model, updated_at = now()
+`
+
+type SetPersonModelChoiceParams struct {
+	PersonID uuid.UUID
+	Model    string
+}
+
+func (q *Queries) SetPersonModelChoice(ctx context.Context, arg SetPersonModelChoiceParams) error {
+	_, err := q.db.Exec(ctx, setPersonModelChoice, arg.PersonID, arg.Model)
+	return err
+}
+
+const setPersonModelKey = `-- name: SetPersonModelKey :exec
+
+INSERT INTO person_model_keys (person_id, provider, key_sealed, models)
+VALUES ($1, $2, $3, $4::text[])
+ON CONFLICT (person_id, provider) DO UPDATE SET
+    key_sealed = EXCLUDED.key_sealed, models = EXCLUDED.models, checked_at = now(), updated_at = now()
+`
+
+type SetPersonModelKeyParams struct {
+	PersonID  uuid.UUID
+	Provider  string
+	KeySealed []byte
+	Models    []string
+}
+
+// A person's own keys (docs/adr/0072): sealed, with the models each lists.
+func (q *Queries) SetPersonModelKey(ctx context.Context, arg SetPersonModelKeyParams) error {
+	_, err := q.db.Exec(ctx, setPersonModelKey,
+		arg.PersonID,
+		arg.Provider,
+		arg.KeySealed,
+		arg.Models,
+	)
+	return err
+}
+
+const setPersonModelKeyModels = `-- name: SetPersonModelKeyModels :exec
+UPDATE person_model_keys SET models = $1::text[], checked_at = now()
+WHERE person_id = $2 AND provider = $3
+`
+
+type SetPersonModelKeyModelsParams struct {
+	Models   []string
+	PersonID uuid.UUID
+	Provider string
+}
+
+func (q *Queries) SetPersonModelKeyModels(ctx context.Context, arg SetPersonModelKeyModelsParams) error {
+	_, err := q.db.Exec(ctx, setPersonModelKeyModels, arg.Models, arg.PersonID, arg.Provider)
 	return err
 }

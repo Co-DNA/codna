@@ -425,9 +425,14 @@ type State struct {
 	// among them (docs/adr/0070, phase 2).
 	Open   []OpenOne   `json:"open"`
 	Closed []ClosedOne `json:"closed"`
-	Models []string    `json:"models"`
-	Model  string      `json:"model"`
-	Budget Budget      `json:"budget"`
+	// Models are those the person may chat with, the instance's first,
+	// then those on their own keys as own: references (docs/adr/0072);
+	// Model is the one a new message goes to.
+	Models []string `json:"models"`
+	Model  string   `json:"model"`
+	// OwnKeys says the instance lets the person add keys of their own.
+	OwnKeys bool   `json:"own_keys"`
+	Budget  Budget `json:"budget"`
 	// Memory is the person's chat memory (docs/adr/0052): on or off, its
 	// page, and what last night changed.
 	Memory Memory `json:"memory"`
@@ -626,11 +631,17 @@ func (s *Service) State(ctx context.Context, actor domain.Actor) (State, error) 
 	if err != nil {
 		return State{}, err
 	}
-	out := State{Open: []OpenOne{}, Closed: []ClosedOne{}, Agents: []AskableAgent{}}
-	if out.Models, err = s.modelsFor(ctx, actor.ID, st); err != nil {
+	out := State{Open: []OpenOne{}, Closed: []ClosedOne{}, Agents: []AskableAgent{}, OwnKeys: st.OwnKeys}
+	c, err := s.choices(ctx, actor, st)
+	if err != nil {
 		return State{}, err
 	}
-	if len(out.Models) > 0 {
+	// The instance's models are listed even while a budget refuses them,
+	// so the page can say so; a new message goes to one that may answer.
+	out.Models = append(slices.Clone(c.instanceAll), c.own...)
+	if usable := c.all(); len(usable) > 0 {
+		out.Model = c.start(usable)
+	} else if len(out.Models) > 0 {
 		out.Model = out.Models[0]
 	}
 	if out.Budget, err = s.budgetOf(ctx, actor.ID); err != nil {
@@ -639,13 +650,19 @@ func (s *Service) State(ctx context.Context, actor domain.Actor) (State, error) 
 	if out.Memory, err = s.MemoryOf(ctx, actor); err != nil {
 		return State{}, err
 	}
-	out.Refusal = refusal(out.Budget, st)
+	// The instance's refusal stands only where no own key answers instead.
+	if len(c.own) == 0 {
+		out.Refusal = c.refusal
+	}
 	if out.Refusal == "" && len(out.Models) == 0 {
 		out.Refusal = "No model is ready for the chat yet. Management allows one and adds its provider's key."
+		if st.OwnKeys {
+			out.Refusal = "No model is ready for the chat yet. Add a key of your own in Settings, or management allows one."
+		}
 	}
-	// An ask is paid from the person's chat budget: with no message to
-	// send, there is no agent to ask either.
-	if out.Refusal == "" {
+	// An ask is paid from the person's chat budget: with no message the
+	// instance's models may answer, there is no agent to ask either.
+	if c.refusal == "" && len(c.instanceAll) > 0 {
 		agents, all, err := s.AskableListed(ctx, actor)
 		if err != nil {
 			return State{}, err

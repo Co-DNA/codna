@@ -120,6 +120,8 @@ export function budgetShare(b: ChatBudget): number {
 /** A model's name as people say it: "anthropic/claude-sonnet-5-5" is
  *  "Claude Sonnet 5.5", "gemini/gemini-3.8-flash" is "Gemini 3.8 Flash". */
 export function modelName(ref: string): string {
+  // own:anthropic/claude-opus-5-5 runs on the person's own key (adr/0072).
+  if (ref.startsWith('own:')) return `${modelName(ref.slice(4))} · your key`;
   const id = ref.split('/').pop() ?? ref;
   return id
     .split('-')

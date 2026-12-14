@@ -59,6 +59,27 @@ func (s *Server) handleChatConversation(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"conversation": c})
 }
 
+// handleChatModel keeps the model the person's chat starts with; "" goes
+// back to the default (docs/adr/0072).
+func (s *Server) handleChatModel(w http.ResponseWriter, r *http.Request) {
+	if s.chat == nil {
+		s.fail(w, r, domain.ErrNotFound)
+		return
+	}
+	var req struct {
+		Model string `json:"model"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.chat.ChooseModel(r.Context(), ActorFrom(r.Context()), req.Model); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.handleChatState(w, r)
+}
+
 func (s *Server) handleChatStartOver(w http.ResponseWriter, r *http.Request) {
 	if s.chat == nil {
 		s.fail(w, r, domain.ErrNotFound)
