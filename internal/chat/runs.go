@@ -58,6 +58,11 @@ const (
 	StateWaiting = "waiting"
 	StateFailed  = "failed"
 	StateStopped = "stopped"
+	// StateDone is a sub-session that finished its brief and left its
+	// report; StateWaitingSessions a conversation that waits for its
+	// sub-sessions (db/migrations/00074_chat_sub_sessions.sql).
+	StateDone            = "done"
+	StateWaitingSessions = "waiting_sessions"
 )
 
 // Why an answer stopped before its end, as the person is told.
@@ -204,26 +209,39 @@ func (s *Service) running(conv uuid.UUID) *answer {
 }
 
 // claim takes a conversation for an answer, or says one is already running
-// in it, or that its person has MaxAnswering answering already.
-func (s *Service) claim(ctx context.Context, owner, conv uuid.UUID) error {
-	busy := false
+// in it, or that its person has MaxAnswering answering already (or, for a
+// sub-session, MaxSubsWorking working).
+func (s *Service) claim(ctx context.Context, owner, conv uuid.UUID, sub bool) error {
+	busy, most := false, MaxAnswering
 	err := s.store.Tx(ctx, func(q *sqlcgen.Queries) error {
 		if err := q.LockChatOwner(ctx, owner.String()); err != nil {
 			return err
 		}
-		n, err := q.CountChatsAnswering(ctx, sqlcgen.CountChatsAnsweringParams{OwnerID: owner, Besides: conv})
+		var (
+			n   int32
+			err error
+		)
+		if sub {
+			most = MaxSubsWorking
+			n, err = q.CountSubSessionsWorking(ctx, sqlcgen.CountSubSessionsWorkingParams{OwnerID: owner, Besides: conv})
+		} else {
+			n, err = q.CountChatsAnswering(ctx, sqlcgen.CountChatsAnsweringParams{OwnerID: owner, Besides: conv})
+		}
 		if err != nil {
 			return err
 		}
-		if n >= MaxAnswering {
+		if n >= int32(most) {
 			busy = true
 			return nil
 		}
 		_, err = q.ClaimChatRun(ctx, sqlcgen.ClaimChatRunParams{ID: conv, Holder: s.answers.holder, LeaseSeconds: int32(leaseFor / time.Second)})
 		return err
 	})
+	if busy && sub {
+		return domain.Conflict("%d of your sub-sessions are working already; wait for one, or stop it first", most)
+	}
 	if busy {
-		return domain.Conflict("%d of your conversations are answering already; wait for one, or stop it first", MaxAnswering)
+		return domain.Conflict("%d of your conversations are answering already; wait for one, or stop it first", most)
 	}
 	if store.IsNotFound(err) {
 		return domain.Conflict("this conversation is still answering; wait for it, or stop it first")
@@ -244,10 +262,13 @@ func (s *Service) release(conv uuid.UUID, state string) {
 	}
 }
 
-// launch runs body as the answer in a conversation already claimed, on a
-// context of its own: the request that started it may go. base is the seq of
-// the conversation's last message before the answer.
-func (s *Service) launch(owner, conv uuid.UUID, base int32, body func(ctx context.Context, emit func(Event)) error) *answer {
+// launch runs body as the answer in a conversation already claimed, as
+// actor, on a context of its own: the request that started it may go. base
+// is the seq of the conversation's last message before the answer. A
+// sub-session (sub) that answers is done; what follows an answer's end is
+// in ended.
+func (s *Service) launch(actor domain.Actor, conv uuid.UUID, sub bool, base int32, body func(ctx context.Context, emit func(Event)) error) *answer {
+	owner := actor.ID
 	s.answers.mu.Lock()
 	root := s.answers.root
 	ctx, cancel := context.WithCancelCause(root)
@@ -287,12 +308,23 @@ func (s *Service) launch(owner, conv uuid.UUID, base int32, body func(ctx contex
 			a.emit(Event{Type: EventFailed, Reason: message})
 		case last.Type == EventWaiting:
 			state = StateWaiting
+		case last.Type == EventHeld:
+			state = StateWaitingSessions
 		case last.Type == EventStopped:
 			state, reason = StateStopped, last.Reason
 		case last.Type == EventFailed:
 			state, reason = StateFailed, last.Reason
 		}
+		if sub && state == StateIdle {
+			state = StateDone
+		}
 		fctx, fcancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if sub && over(state) {
+			// Its report is kept before it is seen to end.
+			if err := s.report(fctx, conv, state, reason); err != nil {
+				s.log.Error("could not keep a sub-session's report", "conversation", conv, "error", err)
+			}
+		}
 		if err := s.store.FinishChatRun(fctx, sqlcgen.FinishChatRunParams{ID: conv, Holder: s.answers.holder, State: state, Reason: reason}); err != nil {
 			s.log.Error("could not finish a chat answer", "conversation", conv, "error", err)
 		}
@@ -303,6 +335,7 @@ func (s *Service) launch(owner, conv uuid.UUID, base int32, body func(ctx contex
 		}
 		s.answers.mu.Unlock()
 		a.end()
+		s.ended(actor, conv, state)
 	}()
 	return a
 }
@@ -400,12 +433,18 @@ func (s *Service) Stop(ctx context.Context, actor domain.Actor, conv uuid.UUID) 
 	if err := person(actor); err != nil {
 		return err
 	}
+	// Its sub-sessions stop with it (docs/adr/0070).
+	s.stopSubs(ctx, actor, conv)
 	if a := s.running(conv); a != nil && a.owner == actor.ID {
 		a.cancel(errStopped)
 		return nil
 	}
-	if _, err := s.owned(ctx, actor, conv); err != nil {
+	row, err := s.owned(ctx, actor, conv)
+	if err != nil {
 		return err
+	}
+	if row.State == StateWaitingSessions {
+		return s.stopWait(ctx, actor, row)
 	}
 	if _, err := s.store.RequestChatStop(ctx, sqlcgen.RequestChatStopParams{ID: conv, OwnerID: actor.ID}); err != nil {
 		return fmt.Errorf("stop the answer: %w", err)

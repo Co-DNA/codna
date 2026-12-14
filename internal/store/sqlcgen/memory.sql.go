@@ -28,7 +28,7 @@ func (q *Queries) ChatMemoryOwner(ctx context.Context, documentID uuid.UUID) (uu
 const chatMessagesBetween = `-- name: ChatMessagesBetween :many
 SELECT cm.id, cm.conversation_id, cm.seq, cm.role, cm.content, cm.created_at, cm.wrong
 FROM chat_messages cm JOIN chat_conversations c ON c.id = cm.conversation_id
-WHERE c.owner_id = $1
+WHERE c.owner_id = $1 AND c.parent_id IS NULL
   AND ((cm.created_at > $2 AND cm.created_at <= $3)
     OR (cm.wrong_at > $2 AND cm.wrong_at <= $3))
 ORDER BY cm.conversation_id, cm.seq
@@ -110,7 +110,7 @@ func (q *Queries) ClaimChatMemoryNight(ctx context.Context, arg ClaimChatMemoryN
 
 const createMemoryChatUse = `-- name: CreateMemoryChatUse :one
 INSERT INTO chat_uses (id, person_id, model, purpose) VALUES ($1, $2, $3, 'memory')
-RETURNING id, person_id, model, calls, tools, tokens_in, tokens_out, cost_micros, status, error, created_at, finished_at, agent_id, purpose, changed, improvement_id
+RETURNING id, person_id, model, calls, tools, tokens_in, tokens_out, cost_micros, status, error, created_at, finished_at, agent_id, purpose, changed, improvement_id, conversation_id
 `
 
 type CreateMemoryChatUseParams struct {
@@ -139,6 +139,7 @@ func (q *Queries) CreateMemoryChatUse(ctx context.Context, arg CreateMemoryChatU
 		&i.Purpose,
 		&i.Changed,
 		&i.ImprovementID,
+		&i.ConversationID,
 	)
 	return i, err
 }
@@ -159,7 +160,7 @@ WHERE NOT m.off
   AND (m.learned_until IS NULL OR m.learned_until < $1)
   AND EXISTS (
     SELECT 1 FROM chat_messages cm JOIN chat_conversations c ON c.id = cm.conversation_id
-    WHERE c.owner_id = m.person_id
+    WHERE c.owner_id = m.person_id AND c.parent_id IS NULL
       AND ((cm.created_at > coalesce(m.learned_until, '-infinity') AND cm.created_at <= $1)
         OR (cm.wrong_at > coalesce(m.learned_until, '-infinity') AND cm.wrong_at <= $1))
   )

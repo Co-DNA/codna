@@ -21,6 +21,7 @@ const ALLOWED = new Set([
   'routes/chat/+page.svelte', // what the chat wrote, and the tools it read with
   'lib/ChatThread.svelte', // the same, in the panel and on the Chat page
   'lib/ChatPanel.svelte', // the chat beside the page
+  'lib/ChatSubs.svelte', // a conversation's sub-sessions at work, as its tabs
   'lib/Palette.svelte', // the row that asks the chat what was typed
   'routes/+layout.svelte', // the Ask button that opens it
   'routes/d/[...address]/+page.svelte', // Ask about this, on a selection

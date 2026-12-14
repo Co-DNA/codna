@@ -590,6 +590,12 @@ type ChatConversation struct {
 	LeaseHolder   *string
 	LeaseUntil    *time.Time
 	StopRequested bool
+	ParentID      *uuid.UUID
+	Name          string
+	Mode          string
+	CapMicros     int64
+	Report        []byte
+	SpawnOk       bool
 }
 
 type ChatGroup struct {
@@ -622,22 +628,23 @@ type ChatMessage struct {
 }
 
 type ChatUse struct {
-	ID            uuid.UUID
-	PersonID      uuid.UUID
-	Model         string
-	Calls         int32
-	Tools         []string
-	TokensIn      int64
-	TokensOut     int64
-	CostMicros    int64
-	Status        string
-	Error         *string
-	CreatedAt     time.Time
-	FinishedAt    *time.Time
-	AgentID       *uuid.UUID
-	Purpose       string
-	Changed       *bool
-	ImprovementID *uuid.UUID
+	ID             uuid.UUID
+	PersonID       uuid.UUID
+	Model          string
+	Calls          int32
+	Tools          []string
+	TokensIn       int64
+	TokensOut      int64
+	CostMicros     int64
+	Status         string
+	Error          *string
+	CreatedAt      time.Time
+	FinishedAt     *time.Time
+	AgentID        *uuid.UUID
+	Purpose        string
+	Changed        *bool
+	ImprovementID  *uuid.UUID
+	ConversationID *uuid.UUID
 }
 
 type Comment struct {

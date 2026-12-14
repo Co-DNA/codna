@@ -459,6 +459,14 @@ type Conversation struct {
 	StateReason string `json:"state_reason,omitempty"`
 	// Unseen says it failed or stopped since its person last looked.
 	Unseen bool `json:"unseen,omitempty"`
+	// Parent is the conversation that started it, when it is a sub-session
+	// (docs/adr/0070): Name and Mode are then its, and Report what it left
+	// when it last ended. Subs is the sub-sessions it started.
+	Parent *uuid.UUID `json:"parent,omitempty"`
+	Name   string     `json:"name,omitempty"`
+	Mode   string     `json:"mode,omitempty"`
+	Report *Report    `json:"report,omitempty"`
+	Subs   []Sub      `json:"subs,omitempty"`
 	// Running is the answer under way in it, when this server runs it:
 	// Items end where it began, and following its stream from the start
 	// (events after 0) draws the rest. Seq is how many events it has sent.
@@ -649,9 +657,17 @@ func (s *Service) State(ctx context.Context, actor domain.Actor) (State, error) 
 	if err != nil {
 		return State{}, fmt.Errorf("read open conversations: %w", err)
 	}
+	subs, err := s.store.OpenSubSessions(ctx, actor.ID)
+	if err != nil {
+		return State{}, fmt.Errorf("read open sub-sessions: %w", err)
+	}
+	byParent := map[uuid.UUID][]Sub{}
+	for _, c := range subs {
+		byParent[*c.ParentID] = append(byParent[*c.ParentID], s.sub(c))
+	}
 	for _, c := range open {
 		state, reason := s.stateOf(c)
-		out.Open = append(out.Open, OpenOne{ID: c.ID, Title: c.Title, State: state, StateReason: reason, Unseen: unseen(c, state), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt})
+		out.Open = append(out.Open, OpenOne{ID: c.ID, Title: c.Title, State: state, StateReason: reason, Unseen: unseen(c, state), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Subs: byParent[c.ID]})
 	}
 	closed, err := s.store.ClosedChatConversations(ctx, actor.ID)
 	if err != nil {
@@ -727,6 +743,18 @@ func (s *Service) view(ctx context.Context, actor domain.Actor, row sqlcgen.Chat
 	c := Conversation{ID: row.ID, Title: row.Title, CreatedAt: row.CreatedAt, ClosedAt: row.ClosedAt}
 	c.State, c.StateReason = s.stateOf(row)
 	c.Unseen = unseen(row, c.State)
+	if row.ParentID != nil {
+		sub := s.sub(row)
+		c.Parent, c.Name, c.Mode, c.Report = row.ParentID, row.Name, row.Mode, sub.Report
+	} else {
+		subs, err := s.store.SubSessions(ctx, &row.ID)
+		if err != nil {
+			return Conversation{}, fmt.Errorf("read the sub-sessions: %w", err)
+		}
+		for _, sc := range subs {
+			c.Subs = append(c.Subs, s.sub(sc))
+		}
+	}
 	if a := s.running(row.ID); a != nil && c.State == StateWorking {
 		// What the answer has written so far comes from following it.
 		c.Running = &Running{Seq: a.seq()}
@@ -790,6 +818,9 @@ func items(msgs []stored, w *waiting, preview func(model.Block) *Preview) []Item
 			results[id] = r
 		}
 		for _, c := range w.Calls {
+			if _, held := w.Sessions[c.ID]; held {
+				continue
+			}
 			if _, done := w.Results[c.ID]; !done {
 				asked[c.ID] = true
 			}
@@ -814,6 +845,9 @@ func items(msgs []stored, w *waiting, preview func(model.Block) *Preview) []Item
 					if preview != nil {
 						v.Preview = preview(b)
 					}
+				case w != nil && !ok && w.Sessions[b.ID].IDs != nil:
+					// Waits for sub-sessions, not for the person.
+					v.State = ToolRunning
 				case !ok:
 					v.State = ToolRefused
 				case r.Text == declinedText || r.Text == unansweredText:
@@ -845,6 +879,9 @@ type waiting struct {
 	Model   string                 `json:"model"`
 	// Count is how many tools the message has called so far.
 	Count int `json:"count"`
+	// Sessions is the calls of wait_sessions that wait for sub-sessions,
+	// by call: the turn goes on when they have ended (docs/adr/0070).
+	Sessions map[string]sessionWait `json:"sessions,omitempty"`
 }
 
 func readWaiting(raw []byte) *waiting {

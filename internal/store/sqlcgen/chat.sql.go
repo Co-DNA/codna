@@ -96,6 +96,15 @@ func (q *Queries) AddToChatUse(ctx context.Context, arg AddToChatUseParams) erro
 	return err
 }
 
+const allowSubSessions = `-- name: AllowSubSessions :exec
+UPDATE chat_conversations SET spawn_ok = true WHERE id = $1
+`
+
+func (q *Queries) AllowSubSessions(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, allowSubSessions, id)
+	return err
+}
+
 const chatBudget = `-- name: ChatBudget :one
 SELECT person_id, budget_cents, updated_at FROM chat_budgets WHERE person_id = $1
 `
@@ -412,6 +421,18 @@ func (q *Queries) ChatSpentByPersonSince(ctx context.Context, since time.Time) (
 	return items, nil
 }
 
+const chatSpentIn = `-- name: ChatSpentIn :one
+SELECT coalesce(sum(cost_micros), 0)::bigint FROM chat_uses WHERE conversation_id = $1
+`
+
+// What a conversation's answers cost, for a sub-session's cap.
+func (q *Queries) ChatSpentIn(ctx context.Context, conversationID *uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, chatSpentIn, conversationID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const claimChatRun = `-- name: ClaimChatRun :one
 
 UPDATE chat_conversations SET
@@ -420,7 +441,7 @@ UPDATE chat_conversations SET
     updated_at = now()
 WHERE id = $3 AND closed_at IS NULL
   AND (state <> 'working' OR lease_until IS NULL OR lease_until < now())
-RETURNING id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested
+RETURNING id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested, parent_id, name, mode, cap_micros, report, spawn_ok
 `
 
 type ClaimChatRunParams struct {
@@ -449,6 +470,12 @@ func (q *Queries) ClaimChatRun(ctx context.Context, arg ClaimChatRunParams) (Cha
 		&i.LeaseHolder,
 		&i.LeaseUntil,
 		&i.StopRequested,
+		&i.ParentID,
+		&i.Name,
+		&i.Mode,
+		&i.CapMicros,
+		&i.Report,
+		&i.SpawnOk,
 	)
 	return i, err
 }
@@ -471,9 +498,20 @@ func (q *Queries) CloseChatConversation(ctx context.Context, arg CloseChatConver
 	return result.RowsAffected(), nil
 }
 
+const closeSubSessions = `-- name: CloseSubSessions :exec
+UPDATE chat_conversations SET closed_at = now(), waiting = NULL
+WHERE parent_id = $1 AND closed_at IS NULL
+`
+
+// A conversation's sub-sessions closed with it.
+func (q *Queries) CloseSubSessions(ctx context.Context, parentID *uuid.UUID) error {
+	_, err := q.db.Exec(ctx, closeSubSessions, parentID)
+	return err
+}
+
 const closedChatConversations = `-- name: ClosedChatConversations :many
 SELECT id, title, created_at, closed_at FROM chat_conversations
-WHERE owner_id = $1 AND closed_at IS NOT NULL
+WHERE owner_id = $1 AND closed_at IS NOT NULL AND parent_id IS NULL
 ORDER BY closed_at DESC
 LIMIT 50
 `
@@ -513,7 +551,7 @@ func (q *Queries) ClosedChatConversations(ctx context.Context, ownerID uuid.UUID
 const countChatsAnswering = `-- name: CountChatsAnswering :one
 SELECT count(*)::int FROM chat_conversations
 WHERE owner_id = $1 AND id <> $2 AND closed_at IS NULL
-  AND state = 'working' AND lease_until >= now()
+  AND parent_id IS NULL AND state = 'working' AND lease_until >= now()
 `
 
 type CountChatsAnsweringParams struct {
@@ -530,7 +568,7 @@ func (q *Queries) CountChatsAnswering(ctx context.Context, arg CountChatsAnsweri
 }
 
 const countOpenChatConversations = `-- name: CountOpenChatConversations :one
-SELECT count(*)::int FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL
+SELECT count(*)::int FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL AND parent_id IS NULL
 `
 
 func (q *Queries) CountOpenChatConversations(ctx context.Context, ownerID uuid.UUID) (int32, error) {
@@ -540,9 +578,28 @@ func (q *Queries) CountOpenChatConversations(ctx context.Context, ownerID uuid.U
 	return column_1, err
 }
 
+const countSubSessionsWorking = `-- name: CountSubSessionsWorking :one
+SELECT count(*)::int FROM chat_conversations
+WHERE owner_id = $1 AND id <> $2 AND closed_at IS NULL
+  AND parent_id IS NOT NULL AND state = 'working' AND lease_until >= now()
+`
+
+type CountSubSessionsWorkingParams struct {
+	OwnerID uuid.UUID
+	Besides uuid.UUID
+}
+
+// How many of a person's sub-sessions are working now, besides one.
+func (q *Queries) CountSubSessionsWorking(ctx context.Context, arg CountSubSessionsWorkingParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countSubSessionsWorking, arg.OwnerID, arg.Besides)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createChatConversation = `-- name: CreateChatConversation :one
 INSERT INTO chat_conversations (id, owner_id) VALUES ($1, $2)
-RETURNING id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested
+RETURNING id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested, parent_id, name, mode, cap_micros, report, spawn_ok
 `
 
 type CreateChatConversationParams struct {
@@ -567,23 +624,35 @@ func (q *Queries) CreateChatConversation(ctx context.Context, arg CreateChatConv
 		&i.LeaseHolder,
 		&i.LeaseUntil,
 		&i.StopRequested,
+		&i.ParentID,
+		&i.Name,
+		&i.Mode,
+		&i.CapMicros,
+		&i.Report,
+		&i.SpawnOk,
 	)
 	return i, err
 }
 
 const createChatUse = `-- name: CreateChatUse :one
-INSERT INTO chat_uses (id, person_id, model) VALUES ($1, $2, $3)
-RETURNING id, person_id, model, calls, tools, tokens_in, tokens_out, cost_micros, status, error, created_at, finished_at, agent_id, purpose, changed, improvement_id
+INSERT INTO chat_uses (id, person_id, model, conversation_id) VALUES ($1, $2, $3, $4)
+RETURNING id, person_id, model, calls, tools, tokens_in, tokens_out, cost_micros, status, error, created_at, finished_at, agent_id, purpose, changed, improvement_id, conversation_id
 `
 
 type CreateChatUseParams struct {
-	ID       uuid.UUID
-	PersonID uuid.UUID
-	Model    string
+	ID             uuid.UUID
+	PersonID       uuid.UUID
+	Model          string
+	ConversationID *uuid.UUID
 }
 
 func (q *Queries) CreateChatUse(ctx context.Context, arg CreateChatUseParams) (ChatUse, error) {
-	row := q.db.QueryRow(ctx, createChatUse, arg.ID, arg.PersonID, arg.Model)
+	row := q.db.QueryRow(ctx, createChatUse,
+		arg.ID,
+		arg.PersonID,
+		arg.Model,
+		arg.ConversationID,
+	)
 	var i ChatUse
 	err := row.Scan(
 		&i.ID,
@@ -602,6 +671,60 @@ func (q *Queries) CreateChatUse(ctx context.Context, arg CreateChatUseParams) (C
 		&i.Purpose,
 		&i.Changed,
 		&i.ImprovementID,
+		&i.ConversationID,
+	)
+	return i, err
+}
+
+const createSubSession = `-- name: CreateSubSession :one
+
+INSERT INTO chat_conversations (id, owner_id, parent_id, name, title, mode, cap_micros)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested, parent_id, name, mode, cap_micros, report, spawn_ok
+`
+
+type CreateSubSessionParams struct {
+	ID        uuid.UUID
+	OwnerID   uuid.UUID
+	ParentID  *uuid.UUID
+	Name      string
+	Title     string
+	Mode      string
+	CapMicros int64
+}
+
+// Sub-sessions (docs/adr/0070, phase 3).
+func (q *Queries) CreateSubSession(ctx context.Context, arg CreateSubSessionParams) (ChatConversation, error) {
+	row := q.db.QueryRow(ctx, createSubSession,
+		arg.ID,
+		arg.OwnerID,
+		arg.ParentID,
+		arg.Name,
+		arg.Title,
+		arg.Mode,
+		arg.CapMicros,
+	)
+	var i ChatConversation
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Title,
+		&i.Waiting,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ClosedAt,
+		&i.State,
+		&i.StateReason,
+		&i.SeenAt,
+		&i.LeaseHolder,
+		&i.LeaseUntil,
+		&i.StopRequested,
+		&i.ParentID,
+		&i.Name,
+		&i.Mode,
+		&i.CapMicros,
+		&i.Report,
+		&i.SpawnOk,
 	)
 	return i, err
 }
@@ -726,7 +849,7 @@ func (q *Queries) FinishChatUse(ctx context.Context, arg FinishChatUseParams) er
 }
 
 const getChatConversation = `-- name: GetChatConversation :one
-SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested FROM chat_conversations WHERE id = $1 AND owner_id = $2
+SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested, parent_id, name, mode, cap_micros, report, spawn_ok FROM chat_conversations WHERE id = $1 AND owner_id = $2
 `
 
 type GetChatConversationParams struct {
@@ -751,6 +874,12 @@ func (q *Queries) GetChatConversation(ctx context.Context, arg GetChatConversati
 		&i.LeaseHolder,
 		&i.LeaseUntil,
 		&i.StopRequested,
+		&i.ParentID,
+		&i.Name,
+		&i.Mode,
+		&i.CapMicros,
+		&i.Report,
+		&i.SpawnOk,
 	)
 	return i, err
 }
@@ -768,7 +897,7 @@ func (q *Queries) LastChatMessageSeq(ctx context.Context, conversationID uuid.UU
 }
 
 const lockChatConversation = `-- name: LockChatConversation :one
-SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested FROM chat_conversations WHERE id = $1 FOR UPDATE
+SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested, parent_id, name, mode, cap_micros, report, spawn_ok FROM chat_conversations WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockChatConversation(ctx context.Context, id uuid.UUID) (ChatConversation, error) {
@@ -788,6 +917,12 @@ func (q *Queries) LockChatConversation(ctx context.Context, id uuid.UUID) (ChatC
 		&i.LeaseHolder,
 		&i.LeaseUntil,
 		&i.StopRequested,
+		&i.ParentID,
+		&i.Name,
+		&i.Mode,
+		&i.CapMicros,
+		&i.Report,
+		&i.SpawnOk,
 	)
 	return i, err
 }
@@ -805,7 +940,7 @@ func (q *Queries) LockChatOwner(ctx context.Context, ownerID string) error {
 
 const openChatConversation = `-- name: OpenChatConversation :one
 
-SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL
+SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested, parent_id, name, mode, cap_micros, report, spawn_ok FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL AND parent_id IS NULL
 ORDER BY updated_at DESC, id DESC
 LIMIT 1
 `
@@ -831,12 +966,18 @@ func (q *Queries) OpenChatConversation(ctx context.Context, ownerID uuid.UUID) (
 		&i.LeaseHolder,
 		&i.LeaseUntil,
 		&i.StopRequested,
+		&i.ParentID,
+		&i.Name,
+		&i.Mode,
+		&i.CapMicros,
+		&i.Report,
+		&i.SpawnOk,
 	)
 	return i, err
 }
 
 const openChatConversations = `-- name: OpenChatConversations :many
-SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL
+SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested, parent_id, name, mode, cap_micros, report, spawn_ok FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL AND parent_id IS NULL
 ORDER BY updated_at DESC, id DESC
 LIMIT 50
 `
@@ -865,6 +1006,58 @@ func (q *Queries) OpenChatConversations(ctx context.Context, ownerID uuid.UUID) 
 			&i.LeaseHolder,
 			&i.LeaseUntil,
 			&i.StopRequested,
+			&i.ParentID,
+			&i.Name,
+			&i.Mode,
+			&i.CapMicros,
+			&i.Report,
+			&i.SpawnOk,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openSubSessions = `-- name: OpenSubSessions :many
+SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested, parent_id, name, mode, cap_micros, report, spawn_ok FROM chat_conversations WHERE owner_id = $1 AND parent_id IS NOT NULL AND closed_at IS NULL
+ORDER BY created_at, id
+`
+
+// A person's open sub-sessions, for the list of open conversations.
+func (q *Queries) OpenSubSessions(ctx context.Context, ownerID uuid.UUID) ([]ChatConversation, error) {
+	rows, err := q.db.Query(ctx, openSubSessions, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ChatConversation{}
+	for rows.Next() {
+		var i ChatConversation
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.Title,
+			&i.Waiting,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ClosedAt,
+			&i.State,
+			&i.StateReason,
+			&i.SeenAt,
+			&i.LeaseHolder,
+			&i.LeaseUntil,
+			&i.StopRequested,
+			&i.ParentID,
+			&i.Name,
+			&i.Mode,
+			&i.CapMicros,
+			&i.Report,
+			&i.SpawnOk,
 		); err != nil {
 			return nil, err
 		}
@@ -914,6 +1107,50 @@ func (q *Queries) RequestChatStop(ctx context.Context, arg RequestChatStopParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const resumeChatRun = `-- name: ResumeChatRun :one
+UPDATE chat_conversations SET
+    state = 'working', state_reason = '', stop_requested = false,
+    lease_holder = $1::text, lease_until = now() + make_interval(secs => $2::int),
+    updated_at = now()
+WHERE id = $3 AND closed_at IS NULL AND state = 'waiting_sessions'
+RETURNING id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested, parent_id, name, mode, cap_micros, report, spawn_ok
+`
+
+type ResumeChatRunParams struct {
+	Holder       string
+	LeaseSeconds int32
+	ID           uuid.UUID
+}
+
+// Takes a conversation whose sub-sessions have reported, to go on: as
+// ClaimChatRun, without counting the person's answers running.
+func (q *Queries) ResumeChatRun(ctx context.Context, arg ResumeChatRunParams) (ChatConversation, error) {
+	row := q.db.QueryRow(ctx, resumeChatRun, arg.Holder, arg.LeaseSeconds, arg.ID)
+	var i ChatConversation
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Title,
+		&i.Waiting,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ClosedAt,
+		&i.State,
+		&i.StateReason,
+		&i.SeenAt,
+		&i.LeaseHolder,
+		&i.LeaseUntil,
+		&i.StopRequested,
+		&i.ParentID,
+		&i.Name,
+		&i.Mode,
+		&i.CapMicros,
+		&i.Report,
+		&i.SpawnOk,
+	)
+	return i, err
 }
 
 const seeChatConversation = `-- name: SeeChatConversation :execrows
@@ -991,4 +1228,83 @@ type SetChatGroupParams struct {
 func (q *Queries) SetChatGroup(ctx context.Context, arg SetChatGroupParams) error {
 	_, err := q.db.Exec(ctx, setChatGroup, arg.GroupID, arg.Model, arg.BudgetCents)
 	return err
+}
+
+const setChatReport = `-- name: SetChatReport :exec
+UPDATE chat_conversations SET report = $2 WHERE id = $1
+`
+
+type SetChatReportParams struct {
+	ID     uuid.UUID
+	Report []byte
+}
+
+func (q *Queries) SetChatReport(ctx context.Context, arg SetChatReportParams) error {
+	_, err := q.db.Exec(ctx, setChatReport, arg.ID, arg.Report)
+	return err
+}
+
+const stopChatWait = `-- name: StopChatWait :execrows
+UPDATE chat_conversations SET state = 'stopped', state_reason = $1, waiting = NULL, updated_at = now()
+WHERE id = $2 AND owner_id = $3 AND state = 'waiting_sessions'
+`
+
+type StopChatWaitParams struct {
+	Reason  string
+	ID      uuid.UUID
+	OwnerID uuid.UUID
+}
+
+// Ends a conversation's wait for its sub-sessions, stopped by its person.
+func (q *Queries) StopChatWait(ctx context.Context, arg StopChatWaitParams) (int64, error) {
+	result, err := q.db.Exec(ctx, stopChatWait, arg.Reason, arg.ID, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const subSessions = `-- name: SubSessions :many
+SELECT id, owner_id, title, waiting, created_at, updated_at, closed_at, state, state_reason, seen_at, lease_holder, lease_until, stop_requested, parent_id, name, mode, cap_micros, report, spawn_ok FROM chat_conversations WHERE parent_id = $1 ORDER BY created_at, id
+`
+
+// A conversation's sub-sessions, in the order they started.
+func (q *Queries) SubSessions(ctx context.Context, parentID *uuid.UUID) ([]ChatConversation, error) {
+	rows, err := q.db.Query(ctx, subSessions, parentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ChatConversation{}
+	for rows.Next() {
+		var i ChatConversation
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.Title,
+			&i.Waiting,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ClosedAt,
+			&i.State,
+			&i.StateReason,
+			&i.SeenAt,
+			&i.LeaseHolder,
+			&i.LeaseUntil,
+			&i.StopRequested,
+			&i.ParentID,
+			&i.Name,
+			&i.Mode,
+			&i.CapMicros,
+			&i.Report,
+			&i.SpawnOk,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

@@ -68,10 +68,16 @@ func (s *Service) makeRoom(ctx context.Context, owner uuid.UUID) error {
 		return fmt.Errorf("read conversations: %w", err)
 	}
 	for i := len(open) - 1; i >= 0; i-- {
-		if state, _ := s.stateOf(open[i]); state == StateWorking || state == StateWaiting {
+		if state, _ := s.stateOf(open[i]); state == StateWorking || state == StateWaiting || state == StateWaitingSessions {
+			continue
+		}
+		if subsBusy, err := s.subsBusy(ctx, open[i].ID); err != nil || subsBusy {
 			continue
 		}
 		if _, err := s.store.CloseChatConversation(ctx, sqlcgen.CloseChatConversationParams{ID: open[i].ID, OwnerID: owner}); err != nil {
+			return fmt.Errorf("close a conversation: %w", err)
+		}
+		if err := s.store.CloseSubSessions(ctx, &open[i].ID); err != nil {
 			return fmt.Errorf("close a conversation: %w", err)
 		}
 		return nil
@@ -91,7 +97,7 @@ func (s *Service) waitingIn(ctx context.Context, actor domain.Actor, id uuid.UUI
 		if err != nil {
 			return conv, fmt.Errorf("read the conversation: %w", err)
 		}
-		if conv.ClosedAt != nil || readWaiting(conv.Waiting) == nil {
+		if w := readWaiting(conv.Waiting); conv.ClosedAt != nil || w == nil || w.onlySessions() {
 			return conv, nothing
 		}
 		return conv, nil
@@ -101,7 +107,7 @@ func (s *Service) waitingIn(ctx context.Context, actor domain.Actor, id uuid.UUI
 		return sqlcgen.ChatConversation{}, fmt.Errorf("read conversations: %w", err)
 	}
 	for _, conv := range open {
-		if readWaiting(conv.Waiting) != nil {
+		if w := readWaiting(conv.Waiting); w != nil && !w.onlySessions() {
 			return conv, nil
 		}
 	}
@@ -136,10 +142,19 @@ func (s *Service) Close(ctx context.Context, actor domain.Actor, id uuid.UUID) e
 	if row.ClosedAt != nil {
 		return nil
 	}
-	if state, _ := s.stateOf(row); state == StateWorking {
+	if state, _ := s.stateOf(row); state == StateWorking || state == StateWaitingSessions {
 		return domain.Conflict("this conversation is still answering; wait for it, or stop it first")
 	}
+	if busy, err := s.subsBusy(ctx, row.ID); err != nil {
+		return err
+	} else if busy {
+		return domain.Conflict("this conversation's sub-sessions are still working; wait for them, or stop it first")
+	}
 	if _, err := s.store.CloseChatConversation(ctx, sqlcgen.CloseChatConversationParams{ID: row.ID, OwnerID: actor.ID}); err != nil {
+		return fmt.Errorf("close the conversation: %w", err)
+	}
+	// Its sub-sessions close with it.
+	if err := s.store.CloseSubSessions(ctx, &row.ID); err != nil {
 		return fmt.Errorf("close the conversation: %w", err)
 	}
 	return nil
@@ -155,6 +170,9 @@ type OpenOne struct {
 	Unseen      bool      `json:"unseen,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	// Subs is its open sub-sessions, in the order they started
+	// (docs/adr/0070, phase 3).
+	Subs []Sub `json:"subs,omitempty"`
 }
 
 // unseen says a conversation failed or stopped since its person last looked.

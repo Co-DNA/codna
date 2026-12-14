@@ -9,6 +9,7 @@
   import { chat, doWaitingFromChat, standing, suggestions } from '$lib/chat.svelte';
   import MenuButton, { type MenuItem } from '$lib/Menu.svelte';
   import ChatComposer from '$lib/ChatComposer.svelte';
+  import ChatSubs from '$lib/ChatSubs.svelte';
   import ChatThread from '$lib/ChatThread.svelte';
   import { keyLabel, shortcuts } from '$lib/shortcuts.svelte';
 
@@ -31,12 +32,16 @@
   // The person's open conversations (docs/adr/0070), to move between.
   const others = $derived<MenuItem[]>(
     chat.conversations.map((c) => ({
-      label: (c.id === chat.current ? '✓ ' : '') + (c.title || 'Untitled'),
-      hint: standing(c)?.word,
+      label: (c.id === (chat.family?.id ?? chat.current) ? '✓ ' : '') + (c.title || 'Untitled'),
+      hint: [standing(c)?.word, c.subs?.length ? `${c.subs.length} sub-session${c.subs.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') || undefined,
       onselect: () => chat.choose(c.id),
     })),
   );
-  const answering = $derived(chat.conversations.filter((c) => c.id !== chat.current && (c.state === 'working' || c.state === 'waiting' || c.unseen)).length);
+  // A sub-session that waits on the person counts too, wherever it is.
+  const answering = $derived(
+    chat.conversations.filter((c) => c.id !== (chat.family?.id ?? chat.current) && (c.state === 'working' || c.state === 'waiting' || c.state === 'waiting_sessions' || c.unseen)).length +
+      chat.conversations.flatMap((c) => c.subs ?? []).filter((s) => s.id !== chat.current && s.state === 'waiting').length,
+  );
 
   $effect(() => {
     if (!chat.loaded) void chat.load();
@@ -123,6 +128,7 @@
       {#if chat.shown?.long}
         <p class="notice notice-warn small">This conversation is long, so the chat sees only its latest part. Start a new conversation for a fresh one.</p>
       {/if}
+      <ChatSubs compact />
       <ChatThread {items} streaming={chat.streaming} compact ondecide={(t, yes) => chat.decide(t, yes)} />
       {#if chat.notice}
         <p class="notice {chat.notice.kind === 'failed' ? 'notice-error' : 'notice-warn'} small" role="alert">{chat.notice.text}</p>

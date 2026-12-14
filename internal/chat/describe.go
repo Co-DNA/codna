@@ -172,6 +172,22 @@ func Describe(tool string, input json.RawMessage) string {
 		return fmt.Sprintf("Ask %s: %s", firstOf(list("to"), "people"), q(str("text")))
 	case "withdraw_question":
 		return "Withdraw a question you asked"
+	case "start_session":
+		mode := map[string]string{"ask": ", asking before each change", "suggest": ", suggesting changes only", "read": ", only reading"}[str("mode")]
+		return fmt.Sprintf("Start a sub-session%s: %s", mode, q(str("brief")))
+	case "list_sessions":
+		return "List the sub-sessions"
+	case "wait_sessions":
+		if n := list("names"); n != "" {
+			return "Wait for " + n
+		}
+		return "Wait for the sub-sessions"
+	case "read_report":
+		return "Read the report of " + firstOf(str("name"), "a sub-session")
+	case "send_to_session":
+		return fmt.Sprintf("Write to %s: %s", firstOf(str("name"), "a sub-session"), q(str("text")))
+	case "stop_session":
+		return "Stop " + firstOf(str("name"), "the sub-sessions")
 	case "remember":
 		return "Remember: " + q(str("text"))
 	case "forget":

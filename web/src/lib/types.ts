@@ -1597,10 +1597,18 @@ export interface ChatConversation {
   long: boolean;
   /** Where its answers stand (adr/0070): answered, answering, waiting on the
    *  person, failed or stopped, with why. */
-  state?: 'idle' | 'working' | 'waiting' | 'failed' | 'stopped';
+  state?: ChatConvState;
   state_reason?: string;
   /** Failed or stopped since the person last looked. */
   unseen?: boolean;
+  /** A sub-session (adr/0070): the conversation that started it, its name,
+   *  its mode and the report it left when it last ended. */
+  parent?: string;
+  name?: string;
+  mode?: ChatMode;
+  report?: ChatReport;
+  /** The sub-sessions this conversation started. */
+  subs?: ChatSub[];
   /** An answer under way on this server: the items end where it began, and
    *  its stream from the start draws the rest. */
   running?: { seq: number };
@@ -1618,14 +1626,48 @@ export interface ChatBudget {
 
 /** An open conversation in the person's list (adr/0070): where it stands,
  *  without its messages. */
+/** Where a conversation stands (adr/0070): done is a sub-session that
+ *  finished its brief; waiting_sessions a conversation that waits for its
+ *  sub-sessions. */
+export type ChatConvState = 'idle' | 'working' | 'waiting' | 'failed' | 'stopped' | 'done' | 'waiting_sessions';
+
+/** What a sub-session may change without asking. */
+export type ChatMode = 'write' | 'ask' | 'suggest' | 'read';
+
+/** What a sub-session left when it ended. */
+export interface ChatReport {
+  state: string;
+  reason?: string;
+  answer: string;
+  pages?: { document_id: string; address: string; title: string }[];
+  /** The addresses of the pages it changed. */
+  changed?: string[];
+  cost_micros: number;
+}
+
+export interface ChatSub {
+  id: string;
+  name: string;
+  title: string;
+  mode: ChatMode;
+  state: ChatConvState;
+  state_reason?: string;
+  unseen?: boolean;
+  report?: ChatReport;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface ChatOpenOne {
   id: string;
   title: string;
-  state: 'idle' | 'working' | 'waiting' | 'failed' | 'stopped';
+  state: ChatConvState;
   state_reason?: string;
   unseen?: boolean;
   created_at: string;
   updated_at: string;
+  /** Its open sub-sessions, in the order they started. */
+  subs?: ChatSub[];
 }
 
 export interface ChatState {
@@ -1667,6 +1709,7 @@ export type ChatEvent = { seq?: number } & (
   | { type: 'text'; text: string }
   | { type: 'tool' | 'confirm'; tool: ChatTool }
   | { type: 'waiting' }
+  | { type: 'held' }
   | { type: 'done'; budget?: ChatBudget }
   | { type: 'stopped'; reason: string; budget?: ChatBudget }
   | { type: 'failed'; reason: string; code?: string }

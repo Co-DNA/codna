@@ -4,13 +4,13 @@
 -- A person's latest open conversation: the one a client that knows of only
 -- one means (docs/adr/0070).
 -- name: OpenChatConversation :one
-SELECT * FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL
+SELECT * FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL AND parent_id IS NULL
 ORDER BY updated_at DESC, id DESC
 LIMIT 1;
 
 -- A person's open conversations, the latest first (docs/adr/0070).
 -- name: OpenChatConversations :many
-SELECT * FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL
+SELECT * FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL AND parent_id IS NULL
 ORDER BY updated_at DESC, id DESC
 LIMIT 50;
 
@@ -21,7 +21,7 @@ DELETE FROM chat_conversations c WHERE c.id = $1
   AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.conversation_id = c.id);
 
 -- name: CountOpenChatConversations :one
-SELECT count(*)::int FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL;
+SELECT count(*)::int FROM chat_conversations WHERE owner_id = $1 AND closed_at IS NULL AND parent_id IS NULL;
 
 -- name: CreateChatConversation :one
 INSERT INTO chat_conversations (id, owner_id) VALUES ($1, $2)
@@ -45,7 +45,7 @@ WHERE id = $1 AND owner_id = $2 AND closed_at IS NULL;
 
 -- name: ClosedChatConversations :many
 SELECT id, title, created_at, closed_at FROM chat_conversations
-WHERE owner_id = $1 AND closed_at IS NOT NULL
+WHERE owner_id = $1 AND closed_at IS NOT NULL AND parent_id IS NULL
 ORDER BY closed_at DESC
 LIMIT 50;
 
@@ -68,8 +68,12 @@ VALUES (sqlc.arg(id), sqlc.arg(conversation_id),
 RETURNING *;
 
 -- name: CreateChatUse :one
-INSERT INTO chat_uses (id, person_id, model) VALUES ($1, $2, $3)
+INSERT INTO chat_uses (id, person_id, model, conversation_id) VALUES ($1, $2, $3, sqlc.narg(conversation_id))
 RETURNING *;
+
+-- What a conversation's answers cost, for a sub-session's cap.
+-- name: ChatSpentIn :one
+SELECT coalesce(sum(cost_micros), 0)::bigint FROM chat_uses WHERE conversation_id = $1;
 
 -- What one call to the model added to a message's use.
 -- name: AddToChatUse :exec
@@ -181,7 +185,13 @@ SELECT pg_advisory_xact_lock(hashtextextended('chat:' || sqlc.arg(owner_id)::tex
 -- name: CountChatsAnswering :one
 SELECT count(*)::int FROM chat_conversations
 WHERE owner_id = sqlc.arg(owner_id) AND id <> sqlc.arg(besides) AND closed_at IS NULL
-  AND state = 'working' AND lease_until >= now();
+  AND parent_id IS NULL AND state = 'working' AND lease_until >= now();
+
+-- How many of a person's sub-sessions are working now, besides one.
+-- name: CountSubSessionsWorking :one
+SELECT count(*)::int FROM chat_conversations
+WHERE owner_id = sqlc.arg(owner_id) AND id <> sqlc.arg(besides) AND closed_at IS NULL
+  AND parent_id IS NOT NULL AND state = 'working' AND lease_until >= now();
 
 -- Keeps the lease while the answer runs, and says whether Stop was pressed
 -- meanwhile. No row: the lease went to another process.
@@ -216,3 +226,45 @@ WHERE state = 'working' AND lease_until < now();
 -- The place of a conversation's last message, 0 when it has none.
 -- name: LastChatMessageSeq :one
 SELECT coalesce(max(seq), 0)::int FROM chat_messages WHERE conversation_id = $1;
+
+-- Sub-sessions (docs/adr/0070, phase 3).
+
+-- name: CreateSubSession :one
+INSERT INTO chat_conversations (id, owner_id, parent_id, name, title, mode, cap_micros)
+VALUES (sqlc.arg(id), sqlc.arg(owner_id), sqlc.arg(parent_id), sqlc.arg(name), sqlc.arg(title), sqlc.arg(mode), sqlc.arg(cap_micros))
+RETURNING *;
+
+-- A conversation's sub-sessions, in the order they started.
+-- name: SubSessions :many
+SELECT * FROM chat_conversations WHERE parent_id = $1 ORDER BY created_at, id;
+
+-- A person's open sub-sessions, for the list of open conversations.
+-- name: OpenSubSessions :many
+SELECT * FROM chat_conversations WHERE owner_id = $1 AND parent_id IS NOT NULL AND closed_at IS NULL
+ORDER BY created_at, id;
+
+-- name: SetChatReport :exec
+UPDATE chat_conversations SET report = $2 WHERE id = $1;
+
+-- name: AllowSubSessions :exec
+UPDATE chat_conversations SET spawn_ok = true WHERE id = $1;
+
+-- A conversation's sub-sessions closed with it.
+-- name: CloseSubSessions :exec
+UPDATE chat_conversations SET closed_at = now(), waiting = NULL
+WHERE parent_id = $1 AND closed_at IS NULL;
+
+-- Takes a conversation whose sub-sessions have reported, to go on: as
+-- ClaimChatRun, without counting the person's answers running.
+-- name: ResumeChatRun :one
+UPDATE chat_conversations SET
+    state = 'working', state_reason = '', stop_requested = false,
+    lease_holder = sqlc.arg(holder)::text, lease_until = now() + make_interval(secs => sqlc.arg(lease_seconds)::int),
+    updated_at = now()
+WHERE id = sqlc.arg(id) AND closed_at IS NULL AND state = 'waiting_sessions'
+RETURNING *;
+
+-- Ends a conversation's wait for its sub-sessions, stopped by its person.
+-- name: StopChatWait :execrows
+UPDATE chat_conversations SET state = 'stopped', state_reason = sqlc.arg(reason), waiting = NULL, updated_at = now()
+WHERE id = sqlc.arg(id) AND owner_id = sqlc.arg(owner_id) AND state = 'waiting_sessions';

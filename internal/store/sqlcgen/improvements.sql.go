@@ -104,7 +104,7 @@ func (q *Queries) AutomationAsksToTry(ctx context.Context, arg AutomationAsksToT
 
 const createImproveChatUse = `-- name: CreateImproveChatUse :one
 INSERT INTO chat_uses (id, person_id, model, purpose, improvement_id) VALUES ($1, $2, $3, 'improve', $4)
-RETURNING id, person_id, model, calls, tools, tokens_in, tokens_out, cost_micros, status, error, created_at, finished_at, agent_id, purpose, changed, improvement_id
+RETURNING id, person_id, model, calls, tools, tokens_in, tokens_out, cost_micros, status, error, created_at, finished_at, agent_id, purpose, changed, improvement_id, conversation_id
 `
 
 type CreateImproveChatUseParams struct {
@@ -139,6 +139,7 @@ func (q *Queries) CreateImproveChatUse(ctx context.Context, arg CreateImproveCha
 		&i.Purpose,
 		&i.Changed,
 		&i.ImprovementID,
+		&i.ConversationID,
 	)
 	return i, err
 }

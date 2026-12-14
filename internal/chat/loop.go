@@ -24,6 +24,7 @@ const (
 	EventTool    = "tool"    // Tool: a call starting, or how it went
 	EventConfirm = "confirm" // Tool: a call that waits for the person
 	EventWaiting = "waiting" // the turn waits for the person to decide
+	EventHeld    = "held"    // the turn waits for its sub-sessions to end
 	EventDone    = "done"    // Budget: the answer is complete
 	EventStopped = "stopped" // Reason: stopped before the end, by the person, a budget or a limit
 	EventFailed  = "failed"  // Reason: the model or a call failed
@@ -105,7 +106,8 @@ func (s *Service) StartSendTo(ctx context.Context, actor domain.Actor, into Into
 	if err != nil {
 		return Started{}, err
 	}
-	if err := s.claim(ctx, actor.ID, conv.ID); err != nil {
+	sub := conv.ParentID != nil
+	if err := s.claim(ctx, actor.ID, conv.ID, sub); err != nil {
 		// A conversation opened for this message goes again with it.
 		_ = s.store.DeleteEmptyChatConversation(context.WithoutCancel(ctx), conv.ID)
 		return Started{}, err
@@ -124,7 +126,7 @@ func (s *Service) StartSendTo(ctx context.Context, actor domain.Actor, into Into
 		return Started{}, err
 	}
 	_ = s.store.SetChatConversationTitle(ctx, sqlcgen.SetChatConversationTitleParams{ID: conv.ID, Title: domain.CutText(oneLine(text), 80)})
-	a := s.launch(actor.ID, conv.ID, base, func(ctx context.Context, emit func(Event)) error {
+	a := s.launch(actor, conv.ID, sub, base, func(ctx context.Context, emit func(Event)) error {
 		id := conv.ID
 		emit(Event{Type: EventStarted, Conversation: &id})
 		return s.run(ctx, actor, conv.ID, ref, price, 0, emit)
@@ -171,7 +173,7 @@ func (s *Service) StartDecideIn(ctx context.Context, actor domain.Actor, id uuid
 	if err != nil {
 		return Started{}, err
 	}
-	if err := s.claim(ctx, actor.ID, conv.ID); err != nil {
+	if err := s.claim(ctx, actor.ID, conv.ID, conv.ParentID != nil); err != nil {
 		return Started{}, err
 	}
 	// Read again now that it is held: another tab may have decided first.
@@ -190,16 +192,17 @@ func (s *Service) StartDecideIn(ctx context.Context, actor domain.Actor, id uuid
 		s.release(conv.ID, StateWaiting)
 		return Started{}, fmt.Errorf("read the conversation: %w", err)
 	}
-	a := s.launch(actor.ID, conv.ID, base, func(ctx context.Context, emit func(Event)) error {
+	a := s.launch(actor, conv.ID, conv.ParentID != nil, base, func(ctx context.Context, emit func(Event)) error {
 		id := conv.ID
 		emit(Event{Type: EventStarted, Conversation: &id})
-		return s.decide(ctx, actor, conv.ID, w, decisions, emit)
+		return s.decide(ctx, actor, conv, w, decisions, emit)
 	})
 	return Started{Conversation: conv.ID, answer: a}, nil
 }
 
 // decide is the answer that carries out a decision.
-func (s *Service) decide(ctx context.Context, actor domain.Actor, convID uuid.UUID, w *waiting, decisions []Decision, emit func(Event)) error {
+func (s *Service) decide(ctx context.Context, actor domain.Actor, conv sqlcgen.ChatConversation, w *waiting, decisions []Decision, emit func(Event)) error {
+	convID := conv.ID
 	ref, price, err := s.ready(ctx, actor, w.Model)
 	if err != nil {
 		// The model went or the budget is spent: the decision still holds
@@ -212,7 +215,7 @@ func (s *Service) decide(ctx context.Context, actor domain.Actor, convID uuid.UU
 		return fmt.Errorf("reach CoDNA's tools: %w", err)
 	}
 	defer session.Close()
-	use, err := s.store.CreateChatUse(ctx, sqlcgen.CreateChatUseParams{ID: uuid.Must(uuid.NewV7()), PersonID: actor.ID, Model: w.Model})
+	use, err := s.store.CreateChatUse(ctx, sqlcgen.CreateChatUseParams{ID: uuid.Must(uuid.NewV7()), PersonID: actor.ID, Model: w.Model, ConversationID: &convID})
 	if err != nil {
 		return fmt.Errorf("record the message: %w", err)
 	}
@@ -225,11 +228,22 @@ func (s *Service) decide(ctx context.Context, actor domain.Actor, convID uuid.UU
 			continue
 		}
 		do, given := byID[call.ID]
+		if _, held := w.Sessions[call.ID]; held {
+			// A wait for sub-sessions is not the person's to decide.
+			continue
+		}
 		switch {
 		case !given:
 			continue
 		case do && memoryTools[call.Name]:
 			w.Results[call.ID] = s.memoryCall(ctx, actor, call, emit)
+		case do && call.Name == "start_session":
+			// Yes once is yes for the conversation (docs/adr/0070).
+			if err := s.store.AllowSubSessions(ctx, convID); err != nil {
+				return err
+			}
+			conv.SpawnOk = true
+			w.Results[call.ID] = s.spawn(ctx, actor, conv, w.Model, call, emit)
 		case do:
 			w.Results[call.ID] = s.call(ctx, actor, session, use.ID, call, false, emit)
 		default:
@@ -246,7 +260,11 @@ func (s *Service) decide(ctx context.Context, actor domain.Actor, convID uuid.UU
 			return err
 		}
 		s.finish(ctx, use.ID, "waiting", "")
-		emit(Event{Type: EventWaiting})
+		if w.onlySessions() {
+			emit(Event{Type: EventHeld})
+		} else {
+			emit(Event{Type: EventWaiting})
+		}
 		return nil
 	}
 	if err := s.finishWaiting(ctx2, convID, w, ""); err != nil {
@@ -264,20 +282,29 @@ func (s *Service) decide(ctx context.Context, actor domain.Actor, convID uuid.UU
 // finishWaiting writes the waiting turn's results, every call answered:
 // those still undecided with undecided, and closes the wait.
 func (s *Service) finishWaiting(ctx context.Context, convID uuid.UUID, w *waiting, undecided string) error {
+	return s.store.Tx(ctx, func(q *sqlcgen.Queries) error {
+		return finishWaitingIn(ctx, q, convID, w, undecided)
+	})
+}
+
+// finishWaitingIn is finishWaiting in a transaction already open.
+func finishWaitingIn(ctx context.Context, q *sqlcgen.Queries, convID uuid.UUID, w *waiting, undecided string) error {
 	results := make([]model.Block, 0, len(w.Calls))
 	for _, call := range w.Calls {
 		r, ok := w.Results[call.ID]
 		if !ok {
-			r = model.Block{Type: model.BlockToolResult, ID: call.ID, Name: call.Name, Text: undecided, IsError: true}
+			text := undecided
+			if _, held := w.Sessions[call.ID]; held && undecided == unansweredText {
+				text = heldText
+			}
+			r = model.Block{Type: model.BlockToolResult, ID: call.ID, Name: call.Name, Text: text, IsError: true}
 		}
 		results = append(results, r)
 	}
-	return s.store.Tx(ctx, func(q *sqlcgen.Queries) error {
-		if _, err := addMessage(ctx, q, convID, "user", "", results, nil); err != nil {
-			return err
-		}
-		return q.SetChatConversationWaiting(ctx, sqlcgen.SetChatConversationWaitingParams{ID: convID})
-	})
+	if _, err := addMessage(ctx, q, convID, "user", "", results, nil); err != nil {
+		return err
+	}
+	return q.SetChatConversationWaiting(ctx, sqlcgen.SetChatConversationWaitingParams{ID: convID})
 }
 
 // ready says which model a person's message goes to and its price, or why
@@ -316,7 +343,18 @@ func (s *Service) ready(ctx context.Context, actor domain.Actor, ref string) (st
 // model answers without calling a tool. A call that changes something stops
 // the turn until the person decides.
 func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID, ref string, price model.Price, count int, emit func(Event)) error {
-	use, err := s.store.CreateChatUse(ctx, sqlcgen.CreateChatUseParams{ID: uuid.Must(uuid.NewV7()), PersonID: actor.ID, Model: ref})
+	row, err := s.store.GetChatConversation(ctx, sqlcgen.GetChatConversationParams{ID: convID, OwnerID: actor.ID})
+	if err != nil {
+		return fmt.Errorf("read the conversation: %w", err)
+	}
+	// A sub-session (docs/adr/0070) runs in its mode, within its cap, and
+	// starts none of its own.
+	sub := row.ParentID != nil
+	maxCalls := MaxToolCalls
+	if sub {
+		maxCalls = MaxSubToolCalls
+	}
+	use, err := s.store.CreateChatUse(ctx, sqlcgen.CreateChatUseParams{ID: uuid.Must(uuid.NewV7()), PersonID: actor.ID, Model: ref, ConversationID: &convID})
 	if err != nil {
 		return fmt.Errorf("record the message: %w", err)
 	}
@@ -332,8 +370,13 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 		return err
 	}
 	frame := s.frame(actor, session.InitializeResult().Instructions) + s.memoryFrame(ctx, actor)
-	if on, _, _, err := s.memoryOn(ctx, actor.ID); err == nil && on && s.docs != nil {
-		specs = append(specs, memorySpecs()...)
+	if sub {
+		frame += subFrame(row)
+	} else {
+		if on, _, _, err := s.memoryOn(ctx, actor.ID); err == nil && on && s.docs != nil {
+			specs = append(specs, memorySpecs()...)
+		}
+		specs = append(specs, subSpecs()...)
 	}
 
 	stopped := func() error {
@@ -360,6 +403,14 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 			s.finish(ctx, use.ID, "stopped", reason)
 			emit(Event{Type: EventStopped, Reason: reason, Budget: &b})
 			return nil
+		}
+		if sub && row.CapMicros > 0 {
+			if spent, err := s.store.ChatSpentIn(ctx, &convID); err == nil && spent >= row.CapMicros {
+				reason := fmt.Sprintf("This sub-session spent its cap of $%.2f.", float64(row.CapMicros)/1e6)
+				s.finish(ctx, use.ID, "stopped", reason)
+				emit(Event{Type: EventStopped, Reason: reason, Budget: &b})
+				return nil
+			}
 		}
 		msgs, err := s.messages(ctx, convID)
 		if err != nil {
@@ -426,7 +477,7 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 		}
 
 		w := &waiting{Calls: calls, Results: map[string]model.Block{}, Model: ref}
-		asked := false
+		asked, held := false, false
 		for _, call := range calls {
 			count++
 			info, known := tools[call.Name]
@@ -436,14 +487,21 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 					Preview: s.preview(ctx, actor, call)}})
 			}
 			switch {
-			case count > MaxToolCalls:
+			case count > maxCalls:
 				w.Results[call.ID] = model.Block{Type: model.BlockToolResult, ID: call.ID, Name: call.Name, IsError: true,
-					Text: fmt.Sprintf("Not run: a message may call at most %d tools. Answer with what you have.", MaxToolCalls)}
+					Text: fmt.Sprintf("Not run: a message may call at most %d tools. Answer with what you have.", maxCalls)}
 			case !readable(call.Input):
 				// What cannot be read cannot be shown, and the person is
 				// asked only about what they are shown.
 				w.Results[call.ID] = model.Block{Type: model.BlockToolResult, ID: call.ID, Name: call.Name, IsError: true,
 					Text: "Not run: what the tool was given is not a JSON object, so it could not be shown to the person. Call it again with its arguments as an object."}
+			case !sub && subTools[call.Name]:
+				if s.subCall(ctx, actor, row, ref, call, w, ask, emit) {
+					held = true
+				}
+			case sub && memoryTools[call.Name]:
+				w.Results[call.ID] = model.Block{Type: model.BlockToolResult, ID: call.ID, Name: call.Name, IsError: true,
+					Text: "Not run: a sub-session does not change its person's memory."}
 			case memoryAsks[call.Name]:
 				// What is kept is read back into every later conversation,
 				// so the person sees the line first: a page the chat read
@@ -458,6 +516,15 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 					Text: fmt.Sprintf("There is no tool called %s.", call.Name)}
 			case info.readOnly && !asksAnyway(call):
 				w.Results[call.ID] = s.call(ctx, actor, session, use.ID, call, true, emit)
+			case sub:
+				switch run, asks, refused := subMode(row.Mode, call.Name); {
+				case run:
+					w.Results[call.ID] = s.call(ctx, actor, session, use.ID, call, false, emit)
+				case asks:
+					ask()
+				default:
+					w.Results[call.ID] = model.Block{Type: model.BlockToolResult, ID: call.ID, Name: call.Name, IsError: true, Text: refused}
+				}
 			default:
 				ask()
 			}
@@ -473,6 +540,16 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 			}
 			s.finish(ctx, use.ID, "waiting", "")
 			emit(Event{Type: EventWaiting})
+			return nil
+		}
+		if held {
+			// It goes on when its sub-sessions have ended (ended, resume).
+			raw, _ := json.Marshal(w)
+			if err := s.store.SetChatConversationWaiting(kept, sqlcgen.SetChatConversationWaitingParams{ID: convID, Waiting: raw}); err != nil {
+				return err
+			}
+			s.finish(ctx, use.ID, "waiting", "")
+			emit(Event{Type: EventHeld})
 			return nil
 		}
 		if err := s.finishWaiting(kept, convID, w, ""); err != nil {

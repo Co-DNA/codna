@@ -31,7 +31,7 @@ WHERE NOT m.off
   AND (m.learned_until IS NULL OR m.learned_until < sqlc.arg(night))
   AND EXISTS (
     SELECT 1 FROM chat_messages cm JOIN chat_conversations c ON c.id = cm.conversation_id
-    WHERE c.owner_id = m.person_id
+    WHERE c.owner_id = m.person_id AND c.parent_id IS NULL
       AND ((cm.created_at > coalesce(m.learned_until, '-infinity') AND cm.created_at <= sqlc.arg(night))
         OR (cm.wrong_at > coalesce(m.learned_until, '-infinity') AND cm.wrong_at <= sqlc.arg(night)))
   )
@@ -52,7 +52,7 @@ RETURNING m.person_id, before.learned_until AS since;
 -- name: ChatMessagesBetween :many
 SELECT cm.id, cm.conversation_id, cm.seq, cm.role, cm.content, cm.created_at, cm.wrong
 FROM chat_messages cm JOIN chat_conversations c ON c.id = cm.conversation_id
-WHERE c.owner_id = sqlc.arg(person_id)
+WHERE c.owner_id = sqlc.arg(person_id) AND c.parent_id IS NULL
   AND ((cm.created_at > sqlc.arg(since) AND cm.created_at <= sqlc.arg(until))
     OR (cm.wrong_at > sqlc.arg(since) AND cm.wrong_at <= sqlc.arg(until)))
 ORDER BY cm.conversation_id, cm.seq;

@@ -158,6 +158,33 @@ after they were closed. A conversation is not a page: nobody else reads it, sear
 it, and no AI tool reads it over MCP. Management never reads one. When something is worth keeping,
 the person keeps the answer as a page, or asks the chat to write one.
 
+## Sub-sessions
+
+A conversation can hand pieces of a task to sub-sessions
+([0070](adr/0070-chat-answers-run-on-the-server-and-a-person-keeps-several-sessions.md)): ask
+"check these five pages against the policy, one sub-session each, then summarise", and the chat
+starts five conversations that work side by side, waits for them, and answers from their reports.
+The first sub-session in a conversation asks first; after that yes, the chat starts them without
+asking again.
+
+Each sub-session works on its brief alone, as its person, and is listed under the conversation
+that started it, with where it stands; open one to read it, answer it or decide on what it asks.
+Its mode says what it may change without asking:
+
+- **write**, the default: it changes pages without asking, and its report lists each one (every
+  change is in the page's history, so it can be reverted). Sharing, deleting, running automations
+  and sending anything outside CoDNA still wait for its person.
+- **ask**: every change waits, as in a conversation.
+- **suggest**: it only suggests changes, comments, asks questions and gives feedback.
+- **read**: it changes nothing.
+
+When it ends it leaves a report: its last answer, the pages it read and changed, and what it cost.
+The conversation that started it reads that, not the whole sub-session. A conversation starts at
+most six; at most four of a person's sub-sessions work at once, besides their own three
+conversations. A sub-session calls up to 60 tools a message, spends at most a dollar unless its
+start says otherwise, starts none of its own and does not change the person's memory. Stop on a
+conversation stops its sub-sessions; closing it closes them.
+
 ## Memory
 
 Each person's chat keeps a memory of how they work
@@ -321,7 +348,7 @@ console sets both on the instance's Models tab.
 
 | | |
 |---|---|
-| `GET /api/chat` | The latest open conversation in full (`conversation`), every open one with where it stands (`open`), the closed ones, the models, the person's budget, their memory, the agents they may ask, and why they cannot send now, if so |
+| `GET /api/chat` | The latest open conversation in full (`conversation`), every open one with where it stands and its sub-sessions (`open`, each with `subs`), the closed ones, the models, the person's budget, their memory, the agents they may ask, and why they cannot send now, if so |
 | `POST /api/chat/messages` | `{"text", "model", "context", "conversation", "new"}`: sends a message to the open conversation named, to a new one with `"new": true`, or with neither to the latest open one; `context` is `{"document": id, "selection", "folder": "space:path", "pages": [{"document": id, "added": true}]}`, what the person is looking at and the pages the message points to (`added` when they were just filed into raw) |
 | `POST /api/chat/decide` | `{"decisions": [{"id", "do"}], "conversation"}`: Do it or Don't for changes that wait in that conversation, or without one in the latest open one that waits |
 | `POST /api/chat/start-over` | Closes the latest open conversation |
@@ -329,7 +356,7 @@ console sets both on the instance's Models tab.
 | `POST /api/chat/memory` | `{"on", "empty"}`: the person's memory on or off; off with `empty`, the page is emptied too |
 | `POST /api/chat/memory/undo` | Restores the memory page to before the last night |
 | `POST /api/chat/memory/dismiss` | Puts the morning's note away |
-| `GET /api/chat/conversations/{id}` | One of the person's conversations, open or closed, in full |
+| `GET /api/chat/conversations/{id}` | One of the person's conversations, open or closed, in full: a sub-session with its `parent`, `name`, `mode` and `report`, a conversation with its `subs` |
 | `GET /api/chat/conversations/{id}/stream?after=N` | Follows the answer running in one of the person's conversations, from the event after N (or the `Last-Event-ID` header); ends at once when none runs |
 | `POST /api/chat/conversations/{id}/stop` | Stops the answer running in it |
 | `POST /api/chat/conversations/{id}/seen` | Marks it looked at: a failed or stopped answer is no longer new |

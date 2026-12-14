@@ -140,6 +140,9 @@ describe('several conversations', () => {
     expect(standing({ state: 'waiting' })?.word).toBe('Waiting on you');
     expect(standing({ state: 'failed', unseen: true })?.word).toBe('Failed, new');
     expect(standing({ state: 'stopped' })?.tone).toBe('stopped');
+    // Sub-sessions (adr/0070, phase 3): one done, one waiting on its own.
+    expect(standing({ state: 'done' })).toEqual({ word: 'Done', tone: 'done' });
+    expect(standing({ state: 'waiting_sessions' })?.word).toBe('Waiting on sub-sessions');
   });
 
   it('shows a new conversation, empty, without closing the one before', () => {

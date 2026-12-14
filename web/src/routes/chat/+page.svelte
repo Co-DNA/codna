@@ -9,6 +9,7 @@
   import ChatComposer from '$lib/ChatComposer.svelte';
   import ChatMemoryBar from '$lib/ChatMemoryBar.svelte';
   import KeeperBar from '$lib/KeeperBar.svelte';
+  import ChatSubs from '$lib/ChatSubs.svelte';
   import ChatThread from '$lib/ChatThread.svelte';
   import EmptyState from '$lib/EmptyState.svelte';
   import Loading from '$lib/Loading.svelte';
@@ -118,14 +119,15 @@
         {/if}
         {#each chat.conversations as c (c.id)}
           {@const st = standing(c)}
-          <span class="conv" class:current={c.id === chat.current}>
-            <button class="conv-pick" type="button" aria-current={c.id === chat.current ? 'true' : undefined} onclick={() => chat.choose(c.id)}
+          {@const here = c.id === (chat.family?.id ?? chat.current)}
+          <span class="conv" class:current={here}>
+            <button class="conv-pick" type="button" aria-current={here ? 'true' : undefined} onclick={() => chat.choose(c.id)}
               title={st ? `${c.title || 'Untitled'}: ${st.word}` : c.title || 'Untitled'}>
               {#if st}<span class="dot {st.tone}" aria-hidden="true"></span>{/if}
               <span class="conv-title">{c.title || 'Untitled'}</span>
               {#if st}<span class="sr-only">, {st.word}</span>{/if}
             </button>
-            {#if c.state !== 'working'}
+            {#if c.state !== 'working' && c.state !== 'waiting_sessions' && !c.subs?.some((s) => s.state === 'working' || s.state === 'waiting')}
               <button class="conv-close" type="button" aria-label="Close {c.title || 'Untitled'}" title="Close; it stays under Earlier"
                 onclick={() => chat.close(c.id)}><X /></button>
             {/if}
@@ -164,6 +166,7 @@
         {#if chat.shown?.long}
           <p class="notice notice-warn small">This conversation is long, so the chat now sees only its latest part. Start a new conversation for a fresh one.</p>
         {/if}
+        <ChatSubs />
         <ChatThread items={chat.items} streaming={chat.streaming} ondecide={(t, yes) => chat.decide(t, yes)} />
       {/if}
 
@@ -224,4 +227,5 @@
   .dot.working { background: var(--strand); }
   .dot.waiting { background: var(--warn); }
   .dot.failed { background: var(--danger); }
+  .dot.done { background: var(--text-muted); }
 </style>

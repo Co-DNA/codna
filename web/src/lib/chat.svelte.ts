@@ -19,7 +19,7 @@ import { cutShortWords, isRecording, uploadRecording, waitForPage } from './reco
 import { tree } from './tree.svelte';
 import {
   ApiError, type ChatAgent, type ChatContext, type ChatConversation, type ChatEvent, type ChatItem, type ChatOpenOne, type ChatState,
-  type ChatTool,
+  type ChatSub, type ChatTool,
 } from './types';
 
 const PANEL_KEY = 'codna.chat.panel';
@@ -142,6 +142,13 @@ class ChatStore {
     return [...(this.state?.open ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
 
+  /** The conversation the one shown belongs to: itself, or for a
+   *  sub-session the one that started it (adr/0070). */
+  get family(): ChatOpenOne | null {
+    const id = this.shown?.parent ?? this.current;
+    return this.state?.open?.find((o) => o.id === id) ?? null;
+  }
+
   /** The id of the conversation shown; null for a new one. */
   get current(): string | null {
     return this.fresh ? null : this.conversation;
@@ -227,7 +234,7 @@ class ChatStore {
         if (this.fresh) c = null;
         else if (chosen && chosen !== c?.id) {
           // The one chosen, while it is open; closed elsewhere, the latest.
-          if (s.open?.some((o) => o.id === chosen)) c = (await api.chatConversation(chosen)).conversation;
+          if (findOpen(s, chosen)) c = (await api.chatConversation(chosen)).conversation;
           else this.chosen = null;
         }
         this.state = s;
@@ -518,7 +525,7 @@ class ChatStore {
     const c = this.shown;
     if (c?.unseen) {
       c.unseen = false;
-      const listed = this.state?.open?.find((o) => o.id === c.id);
+      const listed = this.state ? findOpen(this.state, c.id) : undefined;
       if (listed) listed.unseen = false;
       api.chatSeen(c.id).catch(() => {});
     }
@@ -608,11 +615,23 @@ if (typeof window !== 'undefined') {
   });
 }
 
+/** One of the person's open conversations or sub-sessions, by id. */
+function findOpen(s: ChatState, id: string): ChatOpenOne | ChatSub | undefined {
+  for (const o of s.open ?? []) {
+    if (o.id === id) return o;
+    const sub = o.subs?.find((x) => x.id === id);
+    if (sub) return sub;
+  }
+  return undefined;
+}
+
 /** Where an open conversation stands, in a word, for the lists: nothing
  *  while it is simply open. */
-export function standing(c: { state?: string; unseen?: boolean }): { word: string; tone: 'working' | 'waiting' | 'failed' | 'stopped' } | null {
+export function standing(c: { state?: string; unseen?: boolean }): { word: string; tone: 'working' | 'waiting' | 'failed' | 'stopped' | 'done' } | null {
   switch (c.state) {
     case 'working': return { word: 'Answering', tone: 'working' };
+    case 'waiting_sessions': return { word: 'Waiting on sub-sessions', tone: 'working' };
+    case 'done': return { word: 'Done', tone: 'done' };
     case 'waiting': return { word: 'Waiting on you', tone: 'waiting' };
     case 'failed': return { word: c.unseen ? 'Failed, new' : 'Failed', tone: 'failed' };
     case 'stopped': return { word: 'Stopped', tone: 'stopped' };

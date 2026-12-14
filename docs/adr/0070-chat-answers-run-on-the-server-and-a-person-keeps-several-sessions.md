@@ -2,9 +2,10 @@
 
 **Status:** Accepted · 2026-12-14, with Tornike's two decisions on the plan: the web app gets several
 conversations too, and sub-sessions change pages without asking by default. Amends
-[0050](0050-a-person-can-talk-to-codna-in-a-chat.md). Built in phases; **phases 1 and 2 are built**: answers run on
+[0050](0050-a-person-can-talk-to-codna-in-a-chat.md). Built in phases; **phases 1 to 3 are built**: answers run on
 the server, under a lease, and a window follows them again; a person keeps several open
-conversations, up to three answering at once. Phases 3 and 4 are not.
+conversations, up to three answering at once; a conversation starts sub-sessions and goes on with
+their reports. Phase 4 is not.
 
 ## Context
 
@@ -55,6 +56,22 @@ sorts them by what needs the person.
    for the person, since a revert cannot undo them. The other modes: ask (every change waits, as
    the chat does now), suggest (as [0060](0060-a-run-nobody-watches-changes-nothing-people-wrote.md))
    and read.
+
+   As built: the model has six tools, offered to a person's conversation and never to a
+   sub-session: `start_session`, `list_sessions`, `wait_sessions`, `read_report`,
+   `send_to_session`, `stop_session`. The first `start_session` in a conversation waits for the
+   person's Do it; after that yes, the conversation starts them without asking. A conversation
+   starts at most six; at most four of a person's sub-sessions work at once, apart from their three
+   conversations answering, so a person's own conversation never waits for a slot behind its
+   sub-sessions. A sub-session calls up to 60 tools a message, spends at most its cap (a dollar
+   unless the start names one) and does not change its person's memory. `wait_sessions` does not
+   hold a process: the conversation's turn is kept with the calls it waits on, its state is
+   `waiting_sessions`, and the sub-session that ends last lets it go on, its wait answered with
+   the reports. A report is the sub-session's last answer cut at 4,000 characters, the pages it
+   read and changed, what it cost and how it ended. Stop on a conversation stops its sub-sessions;
+   closing it closes them. A sub-session that ends is `done`; written to again, it works again.
+   The nightly memory ([0052](0052-a-persons-chat-learns-each-night-into-a-memory-they-own.md)) reads
+   a person's conversations, not their sub-sessions, whose briefs the model wrote.
 
 ## Consequences
 

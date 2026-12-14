@@ -69,6 +69,9 @@ type provider struct {
 	// it is closed or the call is given up; begun hears of each one held.
 	gate  chan struct{}
 	begun chan struct{}
+	// pick, when set, chooses the script for a call from what it was sent,
+	// for answers that run side by side; nil falls back to scripts.
+	pick func(sent string) []string
 }
 
 func (p *provider) serve(t *testing.T) *httptest.Server {
@@ -78,8 +81,14 @@ func (p *provider) serve(t *testing.T) *httptest.Server {
 		_ = json.Unmarshal(raw, &body)
 		p.mu.Lock()
 		p.sent = append(p.sent, body)
+		pick := p.pick
+		p.mu.Unlock()
 		var script []string
-		if len(p.scripts) > 0 {
+		if pick != nil {
+			script = pick(string(raw))
+		}
+		p.mu.Lock()
+		if script == nil && len(p.scripts) > 0 {
 			script, p.scripts = p.scripts[0], p.scripts[1:]
 		}
 		p.mu.Unlock()

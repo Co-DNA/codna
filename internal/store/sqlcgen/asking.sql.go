@@ -259,7 +259,7 @@ func (q *Queries) CountAgentAskers(ctx context.Context, agentID uuid.UUID) (int3
 
 const createAgentChatUse = `-- name: CreateAgentChatUse :one
 INSERT INTO chat_uses (id, person_id, model, agent_id) VALUES ($1, $2, $3, $4)
-RETURNING id, person_id, model, calls, tools, tokens_in, tokens_out, cost_micros, status, error, created_at, finished_at, agent_id, purpose, changed, improvement_id
+RETURNING id, person_id, model, calls, tools, tokens_in, tokens_out, cost_micros, status, error, created_at, finished_at, agent_id, purpose, changed, improvement_id, conversation_id
 `
 
 type CreateAgentChatUseParams struct {
@@ -294,6 +294,7 @@ func (q *Queries) CreateAgentChatUse(ctx context.Context, arg CreateAgentChatUse
 		&i.Purpose,
 		&i.Changed,
 		&i.ImprovementID,
+		&i.ConversationID,
 	)
 	return i, err
 }

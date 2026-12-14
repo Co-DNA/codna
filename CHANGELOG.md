@@ -26,6 +26,10 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
   of its own. An answer runs at most 15 minutes, and one cut short by a restart says so (ADR 0070).
 - A person keeps several chat conversations open, in the web app and the desktop app, and up to
   three answer at once. New conversation no longer closes the one before (ADR 0070).
+- A chat conversation can start sub-sessions that work side by side on pieces of a task and
+  report back; it then answers from their reports. They change pages without asking by default
+  (sharing, deleting and sending outside still ask), and are listed under their conversation
+  (ADR 0070).
 - Someone a transcript is shared with can say who its speakers are, on the page or through their
   AI tool; before, only whoever added the recording could. Whoever added it is told in their
   inbox, and the page's history says who gave which name. A voice named that way is remembered for
