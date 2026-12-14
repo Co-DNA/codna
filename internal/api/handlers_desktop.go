@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -107,27 +109,55 @@ func (s *Server) browserActor(r *http.Request) (domain.Actor, bool) {
 	return actor, err == nil
 }
 
-var desktopPage = template.Must(template.New("desktop").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Sign in to CoDNA Desktop</title></head>
-<body>
-<main>
-<h1>Sign in to CoDNA Desktop?</h1>
-<p>The CoDNA app on this computer asks to sign in as <strong>{{.Name}}</strong> ({{.Email}}).
-It will read and write what you can. Only continue if you just started this from the app.</p>
-<form method="post" action="{{.Action}}">
-<button type="submit">Continue</button>
-<a href="{{.Cancel}}">Cancel</a>
-</form>
-</main>
-</body></html>
-`))
+// desktopPage is the page the browser shows: the question, or why the
+// sign-in can't go on. Self-contained, in the web UI's look, light and dark.
+//
+//go:embed desktop.html
+var desktopHTML string
+
+var desktopPage = template.Must(template.New("").Parse(desktopHTML))
+
+// desktopView is what desktop.html shows.
+type desktopView struct {
+	Title, Org string
+	// The question, when Ask.
+	Ask                  bool
+	Name, Email, Initial string
+	Action, Cancel       string
+	// Why not, otherwise.
+	Detail string
+}
+
+func (s *Server) renderDesktop(w http.ResponseWriter, status int, v desktopView) {
+	v.Org = s.instance.OrgName
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	_ = desktopPage.ExecuteTemplate(w, "desktop", v)
+}
+
+// desktopFailed is the page for a sign-in that can't go on.
+func (s *Server) desktopFailed(w http.ResponseWriter, status int, title, detail string) {
+	s.renderDesktop(w, status, desktopView{Title: title, Detail: detail})
+}
+
+// initial is the letter that stands for a person beside their name.
+func initial(name, email string) string {
+	for _, r := range strings.TrimSpace(name) + email {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return strings.ToUpper(string(r))
+		}
+	}
+	return "?"
+}
 
 // handleDesktopAsk signs the browser in first if it isn't, then asks.
 func (s *Server) handleDesktopAsk(w http.ResponseWriter, r *http.Request) {
 	req, err := parseDesktopRequest(r.URL.Query())
 	if err != nil {
-		http.Error(w, "This sign-in link is not valid: "+err.Error()+".", http.StatusBadRequest)
+		s.desktopFailed(w, http.StatusBadRequest, "This sign-in link isn't valid", "The "+err.Error()+".")
 		return
 	}
 	actor, ok := s.browserActor(r)
@@ -140,13 +170,11 @@ func (s *Server) handleDesktopAsk(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = desktopPage.Execute(w, map[string]string{
-		"Name":   actor.Name,
-		"Email":  actor.Email,
-		"Action": desktopPath + "?" + req.query(),
-		"Cancel": req.callback(url.Values{"error": {"denied"}}),
+	s.renderDesktop(w, http.StatusOK, desktopView{
+		Title: "Sign in to CoDNA Desktop?", Ask: true,
+		Name: actor.Name, Email: actor.Email, Initial: initial(actor.Name, actor.Email),
+		Action: desktopPath + "?" + req.query(),
+		Cancel: req.callback(url.Values{"error": {"denied"}}),
 	})
 }
 
@@ -157,12 +185,12 @@ func (s *Server) handleDesktopConfirm(w http.ResponseWriter, r *http.Request) {
 	// here arrives without it. The fetch metadata says the same thing more
 	// plainly where the browser sends it.
 	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
-		http.Error(w, "This form only works from CoDNA's own page.", http.StatusForbidden)
+		s.desktopFailed(w, http.StatusForbidden, "This didn't come from CoDNA", "This form only works from CoDNA's own page.")
 		return
 	}
 	req, err := parseDesktopRequest(r.URL.Query())
 	if err != nil {
-		http.Error(w, "This sign-in link is not valid: "+err.Error()+".", http.StatusBadRequest)
+		s.desktopFailed(w, http.StatusBadRequest, "This sign-in link isn't valid", "The "+err.Error()+".")
 		return
 	}
 	actor, ok := s.browserActor(r)
@@ -175,7 +203,7 @@ func (s *Server) handleDesktopConfirm(w http.ResponseWriter, r *http.Request) {
 		ID: randomToken(), Expires: time.Now().Add(desktopCodeTTL),
 	})
 	if err != nil {
-		http.Error(w, "Could not make a sign-in code.", http.StatusInternalServerError)
+		s.desktopFailed(w, http.StatusInternalServerError, "Something went wrong", "CoDNA could not make a sign-in code.")
 		return
 	}
 	s.log.Info("desktop sign-in confirmed in the browser", "user", actor.ID)
