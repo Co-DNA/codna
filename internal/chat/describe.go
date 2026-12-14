@@ -51,6 +51,9 @@ func Describe(tool string, input json.RawMessage) string {
 		return w
 	}
 
+	if localTools[tool] {
+		return describeLocal(tool, a)
+	}
 	switch tool {
 	case "search":
 		s := "Search for " + q(str("query"))

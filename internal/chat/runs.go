@@ -306,7 +306,7 @@ func (s *Service) launch(actor domain.Actor, conv uuid.UUID, sub bool, base int3
 			}
 			state, reason = StateFailed, message
 			a.emit(Event{Type: EventFailed, Reason: message})
-		case last.Type == EventWaiting:
+		case last.Type == EventWaiting || last.Type == EventDevice:
 			state = StateWaiting
 		case last.Type == EventHeld:
 			state = StateWaitingSessions

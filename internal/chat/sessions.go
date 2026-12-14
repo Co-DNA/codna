@@ -97,7 +97,7 @@ func (s *Service) waitingIn(ctx context.Context, actor domain.Actor, id uuid.UUI
 		if err != nil {
 			return conv, fmt.Errorf("read the conversation: %w", err)
 		}
-		if w := readWaiting(conv.Waiting); conv.ClosedAt != nil || w == nil || w.onlySessions() {
+		if w := readWaiting(conv.Waiting); conv.ClosedAt != nil || w == nil || !w.asksPerson() {
 			return conv, nothing
 		}
 		return conv, nil
@@ -107,7 +107,7 @@ func (s *Service) waitingIn(ctx context.Context, actor domain.Actor, id uuid.UUI
 		return sqlcgen.ChatConversation{}, fmt.Errorf("read conversations: %w", err)
 	}
 	for _, conv := range open {
-		if w := readWaiting(conv.Waiting); w != nil && !w.onlySessions() {
+		if w := readWaiting(conv.Waiting); w != nil && w.asksPerson() {
 			return conv, nil
 		}
 	}
@@ -204,7 +204,7 @@ func asking(row sqlcgen.ChatConversation, state string) []Asked {
 	}
 	var out []Asked
 	for _, c := range w.Calls {
-		if _, held := w.Sessions[c.ID]; held {
+		if _, held := w.Sessions[c.ID]; held || w.Device[c.ID] {
 			continue
 		}
 		if _, done := w.Results[c.ID]; !done {

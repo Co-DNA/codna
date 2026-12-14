@@ -1448,7 +1448,9 @@ export interface ChatTool {
   name: string;
   sentence: string;
   asks?: boolean;
-  state: 'running' | 'done' | 'refused' | 'waiting' | 'declined';
+  // local: handed to the desktop app, to run in a folder on the person's
+  // computer (docs/adr/0071).
+  state: 'running' | 'done' | 'refused' | 'waiting' | 'declined' | 'local';
   /** The page the call read, or changed when `changed` says so. */
   page?: ChatPageRef;
   changed?: boolean;

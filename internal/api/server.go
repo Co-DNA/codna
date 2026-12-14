@@ -481,6 +481,8 @@ func (s *Server) routes() []route {
 		// an event, stop it, mark the conversation seen.
 		{"GET /api/chat/conversations/{id}/stream", content, s.handleChatStream},
 		{"POST /api/chat/conversations/{id}/stop", content, s.handleChatStop},
+		// What the desktop app ran in the person's folder (adr/0071).
+		{"POST /api/chat/conversations/{id}/local", content, s.handleChatLocal},
 		{"POST /api/chat/conversations/{id}/seen", content, s.handleChatSeen},
 		{"POST /api/chat/conversations/{id}/sessions", content, s.handleChatStartSub},
 		{"POST /api/chat/conversations/{id}/fork", content, s.handleChatFork},

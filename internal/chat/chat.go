@@ -518,6 +518,9 @@ type Context struct {
 	// Pages are pages the person pointed the message at: ones they added
 	// to raw from the chat, or picked with @.
 	Pages []PageRef `json:"pages,omitempty"`
+	// Local is the folder on their computer the conversation works in,
+	// sent by the desktop app (docs/adr/0071).
+	Local *Local `json:"local,omitempty"`
 }
 
 // PageRef is a page a message points to, named as the person may see it.
@@ -538,7 +541,7 @@ const MaxSelection = 4000
 const MaxPages = 10
 
 func (c *Context) empty() bool {
-	return c == nil || (c.DocumentID == "" && c.Folder == "" && c.Selection == "" && len(c.Pages) == 0)
+	return c == nil || (c.DocumentID == "" && c.Folder == "" && c.Selection == "" && len(c.Pages) == 0 && c.Local == nil)
 }
 
 // note is what the model is told of the context, ahead of the message.
@@ -577,6 +580,12 @@ func (c *Context) note() string {
 		}
 		fmt.Fprintf(&b, "[The person points this message at these pages: %s. Read them with get_document.]", strings.Join(picked, ", "))
 	}
+	if c.Local != nil {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "[Written from the folder %q on the person's computer: \"here\" and \"this\" mean that folder, unless a page is named.]", c.Local.Name)
+	}
 	return b.String()
 }
 
@@ -603,6 +612,9 @@ type ToolView struct {
 	Changed bool     `json:"changed,omitempty"`
 	// Preview is what a change waiting for the person would do.
 	Preview *Preview `json:"preview,omitempty"`
+	// Input is what a call handed to the desktop app was given, for the
+	// app to run it in the folder (docs/adr/0071): only for those.
+	Input json.RawMessage `json:"input,omitempty"`
 }
 
 // State answers the Chat page.
@@ -821,6 +833,9 @@ func items(msgs []stored, w *waiting, preview func(model.Block) *Preview) []Item
 			if _, held := w.Sessions[c.ID]; held {
 				continue
 			}
+			if w.Device[c.ID] {
+				continue
+			}
 			if _, done := w.Results[c.ID]; !done {
 				asked[c.ID] = true
 			}
@@ -845,12 +860,16 @@ func items(msgs []stored, w *waiting, preview func(model.Block) *Preview) []Item
 					if preview != nil {
 						v.Preview = preview(b)
 					}
+				case w != nil && w.devicePending(b.ID):
+					// Handed to the desktop app, which runs it in the
+					// folder and answers (docs/adr/0071).
+					v.State, v.Input, v.Asks = ToolLocal, b.Input, localAsks[b.Name]
 				case w != nil && !ok && w.Sessions[b.ID].IDs != nil:
 					// Waits for sub-sessions, not for the person.
 					v.State = ToolRunning
 				case !ok:
 					v.State = ToolRefused
-				case r.Text == declinedText || r.Text == unansweredText:
+				case r.Text == declinedText || r.Text == unansweredText || r.Text == localUnansweredText:
 					v.State, v.Asks = ToolDeclined, true
 				case r.IsError:
 					v.State = ToolRefused
@@ -882,6 +901,9 @@ type waiting struct {
 	// Sessions is the calls of wait_sessions that wait for sub-sessions,
 	// by call: the turn goes on when they have ended (docs/adr/0070).
 	Sessions map[string]sessionWait `json:"sessions,omitempty"`
+	// Device is the calls handed to the desktop app to run in the person's
+	// folder: the turn goes on when it has answered them (docs/adr/0071).
+	Device map[string]bool `json:"device,omitempty"`
 }
 
 func readWaiting(raw []byte) *waiting {

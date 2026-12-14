@@ -182,6 +182,9 @@ func (s *Service) preview(ctx context.Context, actor domain.Actor, call model.Bl
 // script's diff. With it, the arguments it shows whole, which are not
 // listed again.
 func (s *Service) shows(ctx context.Context, actor domain.Actor, call model.Block) (*Preview, []string) {
+	if localTools[call.Name] {
+		return localPreview(call)
+	}
 	if call.Name == "send_to_connection" {
 		if p := sendsPreview(call.Input); p != nil {
 			return p, []string{"payload"}

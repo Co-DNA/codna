@@ -25,6 +25,8 @@ const (
 	EventConfirm = "confirm" // Tool: a call that waits for the person
 	EventWaiting = "waiting" // the turn waits for the person to decide
 	EventHeld    = "held"    // the turn waits for its sub-sessions to end
+	EventLocal   = "local"   // Tool: a call for the desktop app to run in the person's folder (docs/adr/0071)
+	EventDevice  = "device"  // the turn waits for the desktop app to answer its local calls
 	EventDone    = "done"    // Budget: the answer is complete
 	EventStopped = "stopped" // Reason: stopped before the end, by the person, a budget or a limit
 	EventFailed  = "failed"  // Reason: the model or a call failed
@@ -228,13 +230,17 @@ func (s *Service) decide(ctx context.Context, actor domain.Actor, conv sqlcgen.C
 			continue
 		}
 		do, given := byID[call.ID]
-		if _, held := w.Sessions[call.ID]; held {
-			// A wait for sub-sessions is not the person's to decide.
+		if _, held := w.Sessions[call.ID]; held || w.Device[call.ID] {
+			// A wait for sub-sessions, or for the desktop app, is not the
+			// person's to decide.
 			continue
 		}
 		switch {
 		case !given:
 			continue
+		case do && localTools[call.Name]:
+			// The person said yes; the desktop app does it in the folder.
+			w.handTo(call, emit)
 		case do && memoryTools[call.Name]:
 			w.Results[call.ID] = s.memoryCall(ctx, actor, call, emit)
 		case do && call.Name == "start_session":
@@ -260,11 +266,7 @@ func (s *Service) decide(ctx context.Context, actor domain.Actor, conv sqlcgen.C
 			return err
 		}
 		s.finish(ctx, use.ID, "waiting", "")
-		if w.onlySessions() {
-			emit(Event{Type: EventHeld})
-		} else {
-			emit(Event{Type: EventWaiting})
-		}
+		emit(Event{Type: w.waitEvent()})
 		return nil
 	}
 	if err := s.finishWaiting(ctx2, convID, w, ""); err != nil {
@@ -296,6 +298,9 @@ func finishWaitingIn(ctx context.Context, q *sqlcgen.Queries, convID uuid.UUID, 
 			text := undecided
 			if _, held := w.Sessions[call.ID]; held && undecided == unansweredText {
 				text = heldText
+			}
+			if w.Device[call.ID] && undecided == unansweredText {
+				text = localUnansweredText
 			}
 			r = model.Block{Type: model.BlockToolResult, ID: call.ID, Name: call.Name, Text: text, IsError: true}
 		}
@@ -379,6 +384,8 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 		specs = append(specs, subSpecs()...)
 	}
 
+	baseFrame, baseSpecs := frame, specs
+
 	stopped := func() error {
 		reason := stopReason(ctx)
 		kept := context.WithoutCancel(ctx)
@@ -417,6 +424,15 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 			return err
 		}
 		sent, _ := fit(msgs)
+		// The folder the person wrote from, if any: its tools, and what
+		// the model is told of it (docs/adr/0071).
+		local := localOf(msgs)
+		frame, specs = baseFrame, baseSpecs
+		if local != nil && !sub {
+			frame += localFrame(local)
+			specs = append(slices.Clip(specs), localSpecs()...)
+			maxCalls = MaxLocalToolCalls
+		}
 		turn := model.Turn{Model: ref, Frame: frame, Tools: specs, Messages: plain(sent)}
 		var written strings.Builder
 		reply, err := s.models.Converse(ctx, turn, price, func(text string) {
@@ -495,6 +511,13 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 				// asked only about what they are shown.
 				w.Results[call.ID] = model.Block{Type: model.BlockToolResult, ID: call.ID, Name: call.Name, IsError: true,
 					Text: "Not run: what the tool was given is not a JSON object, so it could not be shown to the person. Call it again with its arguments as an object."}
+			case localTools[call.Name] && (local == nil || sub):
+				w.Results[call.ID] = model.Block{Type: model.BlockToolResult, ID: call.ID, Name: call.Name, IsError: true,
+					Text: "Not run: this message was not sent from a folder on the person's computer, so there is none to work in."}
+			case localAsks[call.Name]:
+				ask()
+			case localTools[call.Name]:
+				w.handTo(call, emit)
 			case !sub && subTools[call.Name]:
 				if s.subCall(ctx, actor, row, ref, call, w, ask, emit) {
 					held = true
@@ -540,6 +563,16 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 			}
 			s.finish(ctx, use.ID, "waiting", "")
 			emit(Event{Type: EventWaiting})
+			return nil
+		}
+		if w.waitsOnDevice() {
+			// It goes on when the desktop app answers (Local).
+			raw, _ := json.Marshal(w)
+			if err := s.store.SetChatConversationWaiting(kept, sqlcgen.SetChatConversationWaitingParams{ID: convID, Waiting: raw}); err != nil {
+				return err
+			}
+			s.finish(ctx, use.ID, "waiting", "")
+			emit(Event{Type: EventDevice})
 			return nil
 		}
 		if held {
@@ -780,6 +813,7 @@ func (s *Service) resolve(ctx context.Context, actor domain.Actor, where *Contex
 			out.Folder = space + ":" + strings.Trim(path, "/")
 		}
 	}
+	out.Local = where.Local.cleaned()
 	if out.empty() {
 		return nil
 	}

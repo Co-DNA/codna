@@ -221,6 +221,24 @@ tools over MCP: it has its own ([reference](reference/tools.md#start_session)).
 An automation on `session.ended` hears when one of its owner's sessions, a sub-session or one an AI
 tool started, ends, with its report as `event.session` ([automations.md](automations.md)).
 
+## A folder on your computer
+
+In CoDNA Desktop, **Work in a folder…** over the message box gives the conversation a folder on
+your computer ([0071](adr/0071-the-desktop-chat-works-in-a-folder-on-the-persons-computer.md)), as
+Claude or Codex work in a project. Each message then tells the chat the folder's name, what its
+instructions file says (`CODNA.md`, `CLAUDE.md` or `AGENTS.md`) and the files near its top, and the
+chat can list, find, search and read the folder's files, change them and run commands there, with
+CoDNA's pages beside them. The desktop app does that work, in the folder, and sends back what it
+found; CoDNA's server never reaches your computer.
+
+Reading happens at once. A change to a file, or a command, waits for your **Do it**, showing the
+diff, the new file or the command. **Edits: without asking** lets the chat change and make files
+in the folder without asking each time; a command always asks. Paths stay inside the folder, and
+what `.gitignore` names is left out. Each conversation keeps its folder; **×** works in none.
+
+A conversation working in a folder waits for the desktop app when it needs the folder: opened in
+the web, its step says it waits for the desktop app.
+
 ## Memory
 
 Each person's chat keeps a memory of how they work
