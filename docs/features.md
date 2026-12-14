@@ -98,6 +98,7 @@ The last column says who has to do something before a feature works:
 | [Your knowledge leaves with you](export.md) | Each person downloads what they can read as a folder of markdown files that work without CoDNA. | **On** |
 | [Signing in through your own provider](adr/0012-mcp-oauth-resource-server.md) | People and their AI tools sign in through the company's identity provider, so leaving the company ends their access. | **Management** |
 | [Desktop apps sign in through the browser](adr/0069-a-desktop-app-signs-in-through-the-browser.md) | A desktop app opens the person's browser, where they sign in as usual (single sign-on included) and confirm once; the app gets a session of its own. | **On** |
+| [Desktop app download](adr/0069-a-desktop-app-signs-in-through-the-browser.md) | The Desktop app page, in the account menu, offers CoDNA Desktop for macOS, Windows and Linux, the visitor's own system first, and the address to sign in with. The files come from codna.me. | **On** |
 
 ## Running it
 

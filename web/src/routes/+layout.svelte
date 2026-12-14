@@ -19,6 +19,7 @@
   import Users from '@lucide/svelte/icons/users';
   import Settings from '@lucide/svelte/icons/settings';
   import Keyboard from '@lucide/svelte/icons/keyboard';
+  import MonitorDown from '@lucide/svelte/icons/monitor-down';
   import Bot from '@lucide/svelte/icons/bot';
   import BotMessageSquare from '@lucide/svelte/icons/bot-message-square';
   import LogOut from '@lucide/svelte/icons/log-out';
@@ -535,6 +536,7 @@
     ...(session.user ? [{ kind: 'heading' as const, label: session.user.name || session.user.email, detail: session.user.name ? session.user.email : undefined }, { kind: 'separator' as const }] : []),
     { label: 'Settings', icon: Settings, href: '/settings' },
     { label: 'Connect an AI agent', icon: Bot, href: '/connect' },
+    { label: 'Desktop app', icon: MonitorDown, href: '/desktop' },
     { label: 'Groups', icon: Users, href: '/groups' },
     // Only for someone who answers for an agent account: what it knows is
     // theirs to see.
