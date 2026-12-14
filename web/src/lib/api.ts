@@ -11,7 +11,7 @@ import type {
   Automation, AutomationInput, AutomationRun, ModelChoices, ModelUse, Reach, TryResult, Connection, ConnectionInput, ConnectionsPage, ReceivedRequest, LaterStep, OAuthApp, Group, ImportJob, Ingestion, IngestResult, Instance,
   CommentThread, EditSuggestion, LinkCandidate, LinkSuggestion, Member, MeetingInvite, MeetingInviteResult, MeetingPart, PageFile, Person, Recording,
   TranscriptionPolicy, Voice,
-  ChatContext, ChatConversation, ChatEvent, ChatMemory, ChatState, KeeperState, ImproveInput, ImproveSetup, Improvement, Question, SearchResult, SharePreview, ShareResult, Space, SpeechInfo, TreeResponse, UploadFailure, User,
+  ChatContext, ChatConversation, ChatEvent, ChatMemory, ChatState, ChatSub, KeeperState, ImproveInput, ImproveSetup, Improvement, Question, SearchResult, SharePreview, ShareResult, Space, SpeechInfo, TreeResponse, UploadFailure, User,
 } from './types';
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -493,6 +493,10 @@ export const api = {
   /** Do it, or Don't, for changes the chat asked about; the rest of the answer streams on. */
   chatDecide: (decisions: { id: string; do: boolean }[], onEvent: (e: ChatEvent) => void, signal?: AbortSignal, conversation?: string) =>
     stream('/chat/decide', { decisions, ...(conversation ? { conversation } : {}) }, onEvent, signal),
+  /** Starts a sub-session of one of the person's open conversations, as
+   *  /spawn does (adr/0070): it runs at once, and the conversation stays free. */
+  chatStartSub: (id: string, body: { brief: string; name?: string; mode?: string; model?: string }) =>
+    request<{ sub: ChatSub }>(`/chat/conversations/${encodeURIComponent(id)}/sessions`, { method: 'POST', body: json(body) }),
   /** Closes one of the person's open conversations; it stays to read (adr/0070). */
   chatClose: (id: string) => request<void>(`/chat/conversations/${encodeURIComponent(id)}/close`, { method: 'POST' }),
   /** The person's own answer, from these pages: once, and for good. */

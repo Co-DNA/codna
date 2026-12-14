@@ -1645,6 +1645,14 @@ export interface ChatReport {
   cost_micros: number;
 }
 
+/** A change a conversation waits on its person for: answered from
+ *  Activity with its id, as Do it / Don't in the conversation would. */
+export interface ChatAsked {
+  id: string;
+  tool: string;
+  sentence: string;
+}
+
 export interface ChatSub {
   id: string;
   name: string;
@@ -1654,6 +1662,7 @@ export interface ChatSub {
   state_reason?: string;
   unseen?: boolean;
   report?: ChatReport;
+  asking?: ChatAsked[];
   created_at: string;
   updated_at: string;
 }
@@ -1664,6 +1673,8 @@ export interface ChatOpenOne {
   state: ChatConvState;
   state_reason?: string;
   unseen?: boolean;
+  /** What it waits on the person for, while it waits. */
+  asking?: ChatAsked[];
   created_at: string;
   updated_at: string;
   /** Its open sub-sessions, in the order they started. */

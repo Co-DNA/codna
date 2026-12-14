@@ -185,6 +185,27 @@ conversations. A sub-session calls up to 60 tools a message, spends at most a do
 start says otherwise, starts none of its own and does not change the person's memory. Stop on a
 conversation stops its sub-sessions; closing it closes them.
 
+### Activity and commands
+
+**Activity** (⌘.) lists every open conversation and sub-session by what it needs: waiting on you,
+working, finished and not yet seen, failed or stopped, then the rest. A change that waits for a
+yes is answered there, Do it or Don't, without opening its conversation; any line opens it. The
+web app and the desktop app tell you, when you allow them, that a conversation waits on you,
+finished, answered or failed while you were looking at something else.
+
+Typed at the start of a message, `/` lists the commands:
+
+| Command | Does |
+|---|---|
+| `/new message` | Opens a new conversation, the one shown staying open |
+| `/spawn [--mode write\|ask\|suggest\|read] brief` | Starts a sub-session at once; the conversation stays free |
+| `/sessions` | Opens Activity |
+| `/open name` | Shows a sub-session or conversation |
+| `/send name message` | Writes to a sub-session without leaving this conversation |
+| `/wait [name … \| all]` | Asks the conversation to wait for its sub-sessions and go on with their reports |
+| `/report name` | Asks the conversation to read a sub-session's report |
+| `/stop [name \| all]` | Stops this answer, a sub-session, or all of them |
+
 ## Memory
 
 Each person's chat keeps a memory of how they work
@@ -359,7 +380,8 @@ console sets both on the instance's Models tab.
 | `GET /api/chat/conversations/{id}` | One of the person's conversations, open or closed, in full: a sub-session with its `parent`, `name`, `mode` and `report`, a conversation with its `subs` |
 | `GET /api/chat/conversations/{id}/stream?after=N` | Follows the answer running in one of the person's conversations, from the event after N (or the `Last-Event-ID` header); ends at once when none runs |
 | `POST /api/chat/conversations/{id}/stop` | Stops the answer running in it |
-| `POST /api/chat/conversations/{id}/seen` | Marks it looked at: a failed or stopped answer is no longer new |
+| `POST /api/chat/conversations/{id}/seen` | Marks it looked at: a failed or stopped answer, or a finished sub-session, is no longer new |
+| `POST /api/chat/conversations/{id}/sessions` | `{"brief", "name", "mode", "model", "cap_cents"}`: starts a sub-session of it at once, as `/spawn` does; answers `{"sub"}` |
 | `POST /api/chat/conversations/{id}/close` | Closes it; it stays to read with the closed ones |
 | `GET /api/chat/messages/{id}/speech` | How one of the person's answers reads aloud: `{"pieces", "characters", "language"}` ([Speech](speech.md)) |
 | `GET /api/chat/messages/{id}/speech/{n}` | Piece `n` of it, from 0, as audio |
@@ -376,7 +398,8 @@ anyone watches. Each event carries its number, `seq`, also sent as the event's i
 comes back reads `GET /api/chat`: while an answer runs, `conversation.running` is set and the items
 end at the person's message, and the conversation's stream from `after=0` draws the rest. The
 conversation's `state` is `idle`, `working`, `waiting`, `failed` or `stopped`, with `state_reason`,
-and `unseen` until the person has looked at a failed or stopped one. A change of state is heard on
+and `unseen` until the person has looked at a failed or stopped one (or a sub-session's `done`).
+Each open one that waits lists what it asks in `asking`, each with the `id` to decide it by. A change of state is heard on
 the live stream as `{"what":"chat"}`. An answer runs at most 15 minutes; a server that restarts
 stops the answers it runs, and they say so.
 

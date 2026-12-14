@@ -32,6 +32,11 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
   report back; it then answers from their reports. They change pages without asking by default
   (sharing, deleting and sending outside still ask), and are listed under their conversation
   (ADR 0070).
+- Activity (⌘.) lists every chat conversation and sub-session by what it needs, and answers what
+  waits for a yes without opening it. The message box takes commands after `/`: `/spawn`,
+  `/open`, `/send`, `/wait`, `/report`, `/stop` and `/sessions`. The web app and the desktop app
+  tell you when a conversation waits on you, finishes or fails while you look elsewhere
+  (ADR 0070).
 - Someone a transcript is shared with can say who its speakers are, on the page or through their
   AI tool; before, only whoever added the recording could. Whoever added it is told in their
   inbox, and the page's history says who gave which name. A voice named that way is remembered for

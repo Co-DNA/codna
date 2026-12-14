@@ -328,3 +328,74 @@ func TestStopStopsAConversationsSubSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Activity (docs/adr/0070): the list of conversations says what each waits
+// on the person for, so it can be answered without opening it; a person
+// starts a sub-session of their own, which runs while its conversation
+// waits, and its end stays new until they look.
+func TestActivityListsWhatWaitsAndAPersonStartsASubSession(t *testing.T) {
+	h := setup(t)
+	if err := h.chat.SetDefaultBudget(ctx(), mgmt, 500); err != nil {
+		t.Fatal(err)
+	}
+	h.prov.pick = func(sent string) []string {
+		if strings.Contains(sent, "sub-session called look-c") {
+			return says("Page C reads well.")
+		}
+		if id, _ := lastResult(sent); id == "" {
+			return callsTool("x1", "create_document", `{"title":"Notes","space":"output"}`, 100)
+		}
+		return says("Made it.")
+	}
+	var ev events
+	if err := h.chat.Send(ctx(), h.ana, "Make me a notes page.", "", nil, ev.emit); err != nil {
+		t.Fatal(err)
+	}
+	s, err := h.chat.State(ctx(), h.ana)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Open) != 1 || s.Open[0].State != chat.StateWaiting || len(s.Open[0].Asking) != 1 || s.Open[0].Asking[0].ID != "x1" ||
+		s.Open[0].Asking[0].Tool != "create_document" || s.Open[0].Asking[0].Sentence == "" {
+		t.Fatalf("the list does not say what waits: %+v", s.Open)
+	}
+	parent := s.Open[0].ID
+
+	sub, err := h.chat.StartSub(ctx(), h.ana, parent, chat.Start{Brief: "Look over page C.", Name: "look-c", Mode: chat.ModeRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sub.Name != "look-c" || sub.Mode != chat.ModeRead {
+		t.Fatalf("started: %+v", sub)
+	}
+	h.conv(t, sub.ID, chat.StateDone)
+	s, err = h.chat.State(ctx(), h.ana)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := s.Open[0].Subs
+	if len(got) != 1 || !got[0].Unseen || got[0].Report == nil || got[0].Report.Answer != "Page C reads well." {
+		t.Fatalf("the finished sub-session: %+v", got)
+	}
+	// Its conversation still waits on the person, untouched.
+	if s.Open[0].State != chat.StateWaiting {
+		t.Fatalf("the conversation is %s", s.Open[0].State)
+	}
+	if err := h.chat.Seen(ctx(), h.ana, sub.ID); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ = h.chat.State(ctx(), h.ana); s.Open[0].Subs[0].Unseen {
+		t.Fatal("seen, it is still new")
+	}
+
+	// A sub-session starts none of its own; nobody else's conversation either.
+	if _, err := h.chat.StartSub(ctx(), h.ana, sub.ID, chat.Start{Brief: "More."}); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("a sub-session's own: %v", err)
+	}
+	if _, err := h.chat.StartSub(ctx(), person(t, "ben"), parent, chat.Start{Brief: "Mine."}); err == nil {
+		t.Fatal("someone else started one in Ana's conversation")
+	}
+	if _, err := h.chat.StartSub(ctx(), h.ana, parent, chat.Start{Brief: "  "}); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("an empty brief: %v", err)
+	}
+}

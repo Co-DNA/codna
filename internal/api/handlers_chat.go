@@ -262,6 +262,31 @@ func (s *Server) handleChatClose(w http.ResponseWriter, r *http.Request) {
 	s.chatConversationCall(w, r, s.chat.Close)
 }
 
+// handleChatStartSub starts a sub-session of one of the person's open
+// conversations, as /spawn does (docs/adr/0070).
+func (s *Server) handleChatStartSub(w http.ResponseWriter, r *http.Request) {
+	if s.chat == nil {
+		s.fail(w, r, domain.ErrNotFound)
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, domain.DeniedRead("conversation"))
+		return
+	}
+	var req chat.Start
+	if err := decodeJSON(w, r, &req); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	sub, err := s.chat.StartSub(r.Context(), ActorFrom(r.Context()), id, req)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"sub": sub})
+}
+
 // handleChatSeen marks one of the person's conversations as looked at: a
 // failed or stopped answer is no longer new.
 func (s *Server) handleChatSeen(w http.ResponseWriter, r *http.Request) {

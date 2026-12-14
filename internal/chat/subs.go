@@ -723,13 +723,14 @@ type Sub struct {
 	StateReason string    `json:"state_reason,omitempty"`
 	Unseen      bool      `json:"unseen,omitempty"`
 	Report      *Report   `json:"report,omitempty"`
+	Asking      []Asked   `json:"asking,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 func (s *Service) sub(c sqlcgen.ChatConversation) Sub {
 	state, reason := s.stateOf(c)
-	out := Sub{ID: c.ID, Name: c.Name, Title: c.Title, Mode: c.Mode, State: state, StateReason: reason, Unseen: unseen(c, state), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
+	out := Sub{ID: c.ID, Name: c.Name, Title: c.Title, Mode: c.Mode, State: state, StateReason: reason, Unseen: unseen(c, state), Asking: asking(c, state), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
 	if len(c.Report) > 0 {
 		var r Report
 		if json.Unmarshal(c.Report, &r) == nil {
@@ -737,4 +738,49 @@ func (s *Service) sub(c sqlcgen.ChatConversation) Sub {
 		}
 	}
 	return out
+}
+
+// Start is a sub-session the person starts themselves, from /spawn
+// (docs/adr/0070): it runs at once, and the conversation it belongs to stays
+// free. Being the person's own act, it asks nothing first.
+type Start struct {
+	Brief string `json:"brief"`
+	// Name is what commands call it by; one is made from the brief when
+	// it is left out.
+	Name  string `json:"name"`
+	Mode  string `json:"mode"`
+	Model string `json:"model"`
+	// CapCents is what it may spend, in cents; the default is a dollar.
+	CapCents *int64 `json:"cap_cents,omitempty"`
+}
+
+// StartSub starts a sub-session of one of the person's open conversations.
+func (s *Service) StartSub(ctx context.Context, actor domain.Actor, parent uuid.UUID, in Start) (Sub, error) {
+	if err := person(actor); err != nil {
+		return Sub{}, err
+	}
+	row, err := s.owned(ctx, actor, parent)
+	if err != nil {
+		return Sub{}, err
+	}
+	if row.ParentID != nil {
+		return Sub{}, domain.Invalid("a sub-session starts none of its own: start it from the conversation above it")
+	}
+	if row.ClosedAt != nil {
+		return Sub{}, domain.Invalid("that conversation is closed")
+	}
+	input, err := json.Marshal(map[string]any{"brief": in.Brief, "name": in.Name, "mode": in.Mode, "cap_cents": in.CapCents})
+	if err != nil {
+		return Sub{}, err
+	}
+	call := model.Block{Type: model.BlockToolUse, ID: "person-" + uuid.NewString(), Name: "start_session", Input: input}
+	got := s.spawn(ctx, actor, row, in.Model, call, func(Event) {})
+	if got.IsError {
+		return Sub{}, domain.Invalid("%s", strings.TrimPrefix(got.Text, "Not started: "))
+	}
+	subs, err := s.store.SubSessions(ctx, &row.ID)
+	if err != nil || len(subs) == 0 {
+		return Sub{}, fmt.Errorf("read the sub-session: %w", err)
+	}
+	return s.sub(subs[len(subs)-1]), nil
 }

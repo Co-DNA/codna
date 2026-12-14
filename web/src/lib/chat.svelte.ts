@@ -14,11 +14,12 @@
 
 import { api } from './api';
 import { waitingTools, withTool } from './chat';
+import { findByName, parseCommand, parseSpawn } from './chatCommands';
 import { live } from './live';
 import { cutShortWords, isRecording, uploadRecording, waitForPage } from './recordings';
 import { tree } from './tree.svelte';
 import {
-  ApiError, type ChatAgent, type ChatContext, type ChatConversation, type ChatEvent, type ChatItem, type ChatOpenOne, type ChatState,
+  ApiError, type ChatAgent, type ChatAsked, type ChatContext, type ChatConversation, type ChatEvent, type ChatItem, type ChatOpenOne, type ChatState,
   type ChatSub, type ChatTool,
 } from './types';
 
@@ -70,7 +71,9 @@ class ChatStore {
   fresh = $state(false);
   model = $state('');
   streaming = $state(false);
-  notice = $state<{ kind: 'stopped' | 'failed'; text: string } | null>(null);
+  notice = $state<{ kind: 'stopped' | 'failed' | 'said'; text: string } | null>(null);
+  /** Activity (⌘.): every conversation by what it needs (adr/0070). */
+  activityOpen = $state(false);
   error = $state<string | null>(null);
   loaded = $state(false);
 
@@ -226,7 +229,7 @@ class ChatStore {
         const s = await api.chat();
         if (this.streaming) {
           // A message went while this was read: the stream owns the items.
-          this.state = s;
+          this.setState(s);
           return;
         }
         let c: ChatConversation | null = s.conversation ?? null;
@@ -237,7 +240,7 @@ class ChatStore {
           if (findOpen(s, chosen)) c = (await api.chatConversation(chosen)).conversation;
           else this.chosen = null;
         }
-        this.state = s;
+        this.setState(s);
         this.shown = c;
         this.items = c?.items ?? [];
         // Another conversation (a new one, another chosen, here or in
@@ -275,7 +278,7 @@ class ChatStore {
   private async refreshList() {
     try {
       const s = await api.chat();
-      if (this.streaming) this.state = s;
+      if (this.streaming) this.setState(s);
     } catch {
       // The list stays as it was; the stream's end reads it all again.
     }
@@ -598,6 +601,194 @@ class ChatStore {
     if (this.state) this.state = { ...this.state, memory: m };
   }
 
+
+  /* --- Activity, commands and notifications (adr/0070) ---------------- */
+
+  /** Every open conversation and sub-session, sorted by what it needs:
+   *  waiting on the person first, then working, then finished and not yet
+   *  looked at, then failed; the rest last. */
+  get activity(): Record<ActivityGroup, ActivityRow[]> {
+    const out: Record<ActivityGroup, ActivityRow[]> = { waiting: [], working: [], done: [], failed: [], rest: [] };
+    for (const o of this.conversations) {
+      const rows: ActivityRow[] = [
+        { id: o.id, title: o.title, state: o.state, reason: o.state_reason, unseen: o.unseen, asking: o.asking ?? [] },
+        ...(o.subs ?? []).map((x) => ({
+          id: x.id, title: x.title, name: x.name, parent: o.title || 'A conversation', mode: x.mode, state: x.state,
+          reason: x.state_reason, unseen: x.unseen, asking: x.asking ?? [],
+        })),
+      ];
+      for (const r of rows) out[groupOf(r)].push(r);
+    }
+    return out;
+  }
+
+  /** How many wait on the person, across every conversation. */
+  get waitingCount(): number {
+    return this.activity.waiting.length;
+  }
+
+  /** Shows a conversation or sub-session, from Activity or a notification. */
+  openOne(id: string) {
+    this.activityOpen = false;
+    this.choose(id);
+  }
+
+  /** Do it, or Don't, on a change any conversation waits for, from Activity:
+   *  the one shown decides as it always does; another is told, and goes on
+   *  by itself on the server. */
+  async decideIn(conversation: string, tool: ChatAsked, yes: boolean) {
+    if (conversation === this.current) {
+      const shownTool = this.waiting.find((t) => t.id === tool.id);
+      if (shownTool) return this.decide(shownTool, yes);
+    }
+    try {
+      await fire((onEvent, signal) => api.chatDecide([{ id: tool.id, do: yes }], onEvent, signal, conversation));
+    } catch (err) {
+      this.notice = { kind: 'failed', text: err instanceof Error ? err.message : String(err) };
+    }
+    void this.load();
+  }
+
+  /** Carries out a message that is a command (/spawn, /open, /stop …).
+   *  False when it is not one: it goes as a message. */
+  command(text: string): boolean {
+    const cmd = parseCommand(text);
+    if (!cmd) return false;
+    this.notice = null;
+    const top = this.family;
+    const subs = top?.subs ?? [];
+    const say = (t: string) => (this.notice = { kind: 'said', text: t });
+    switch (cmd.name) {
+      case 'new':
+        this.newConversation();
+        if (cmd.rest) this.offered = cmd.rest;
+        return true;
+      case 'sessions':
+        this.activityOpen = true;
+        return true;
+      case 'open': {
+        const all = [...subs, ...this.conversations.map((o) => ({ ...o, name: '' }))];
+        const found = findByName(all, cmd.rest);
+        if (found) this.choose(found.id);
+        else say(cmd.rest ? `No sub-session or conversation called ${cmd.rest}.` : 'Say which: /open name');
+        return true;
+      }
+      case 'spawn': {
+        if (!top) {
+          say('A sub-session belongs to a conversation: send a message first.');
+          return true;
+        }
+        const got = parseSpawn(cmd.rest);
+        if ('error' in got) {
+          say(got.error);
+          return true;
+        }
+        api.chatStartSub(top.id, { brief: got.brief, mode: got.mode, model: this.model })
+          .then(() => this.load())
+          .catch((err) => say(err instanceof Error ? err.message : String(err)));
+        return true;
+      }
+      case 'stop': {
+        if (!cmd.rest) {
+          this.stop();
+          return true;
+        }
+        const targets = cmd.rest.toLowerCase() === 'all'
+          ? subs.filter((x) => x.state === 'working' || x.state === 'waiting' || x.state === 'waiting_sessions')
+          : [findByName(subs, cmd.rest)].filter((x) => x !== undefined);
+        if (!targets.length) say(cmd.rest.toLowerCase() === 'all' ? 'No sub-session is working.' : `No sub-session called ${cmd.rest}.`);
+        for (const x of targets) api.chatStop(x.id).catch(() => {});
+        return true;
+      }
+      case 'send': {
+        const m = /^(\S+)\s+([\s\S]+)$/.exec(cmd.rest);
+        const to = m ? findByName(subs, m[1]) : undefined;
+        if (!m || !to) {
+          say(m ? `No sub-session called ${m[1]}.` : 'Say whom and what: /send name message');
+          return true;
+        }
+        fire((onEvent, signal) => api.chatSend(m[2], this.model, undefined, onEvent, signal, { conversation: to.id }))
+          .then(() => this.load())
+          .catch((err) => say(err instanceof Error ? err.message : String(err)));
+        return true;
+      }
+      case 'wait': {
+        const names = cmd.rest && cmd.rest.toLowerCase() !== 'all' ? cmd.rest : '';
+        this.ask(names
+          ? `Wait for the sub-sessions ${names}, then go on with their reports.`
+          : 'Wait for all of your sub-sessions, then go on with their reports.');
+        return true;
+      }
+      case 'report': {
+        const x = findByName(subs, cmd.rest);
+        if (!x) {
+          say(cmd.rest ? `No sub-session called ${cmd.rest}.` : 'Say which: /report name');
+          return true;
+        }
+        this.ask(`Read the report of the sub-session ${x.name} and keep it in mind for what follows.`);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether the browser may show notifications: asked once, from Activity. */
+  notifications = $state<NotificationPermission | 'unsupported'>(
+    typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
+  );
+
+  async allowNotifications() {
+    if (typeof Notification === 'undefined') return;
+    this.notifications = await Notification.requestPermission();
+  }
+
+  /** Where each conversation and sub-session stood when the list was last
+   *  read, to tell when one moves on. */
+  private stood = new Map<string, string>();
+
+  private setState(s: ChatState) {
+    const before = this.stood;
+    const now = new Map<string, string>();
+    const moved: { id: string; title: string; state: string; reason?: string; parent?: string }[] = [];
+    for (const o of s.open ?? []) {
+      for (const x of [{ ...o, parent: undefined as string | undefined }, ...(o.subs ?? []).map((sub) => ({ ...sub, parent: o.id }))]) {
+        now.set(x.id, x.state);
+        const was = before.get(x.id);
+        if (was !== undefined && was !== x.state) moved.push({ id: x.id, title: x.title, state: x.state, reason: x.state_reason, parent: x.parent });
+      }
+    }
+    this.stood = now;
+    this.state = s;
+    for (const m of moved) this.tell(m, before.get(m.id)!);
+  }
+
+  /** A notification when a conversation needs the person, or finished, while
+   *  they look elsewhere: another tab, or another conversation. A sub-session
+   *  of the one shown that finishes is seen in it, and says nothing. */
+  private tell(m: { id: string; title: string; state: string; reason?: string; parent?: string }, was: string) {
+    if (this.notifications !== 'granted') return;
+    const looking = typeof document !== 'undefined' && document.visibilityState === 'visible' && document.hasFocus();
+    const shown = looking && (m.id === this.current || (m.parent !== undefined && m.parent === this.current && m.state === 'done'));
+    if (shown) return;
+    let body: string | null = null;
+    if (m.state === 'waiting') body = 'Waits for your yes';
+    else if (m.state === 'failed') body = m.reason ? `Failed: ${m.reason}` : 'Failed';
+    else if (m.state === 'done') body = 'Finished, and reported';
+    else if (m.state === 'idle' && was === 'working' && !m.parent) body = 'Answered';
+    if (!body) return;
+    try {
+      const n = new Notification(m.title || 'CoDNA', { body, tag: `chat-${m.id}` });
+      n.onclick = () => {
+        window.focus();
+        this.show();
+        this.openOne(m.id);
+        n.close();
+      };
+    } catch {
+      // Some browsers show notifications only from a service worker.
+    }
+  }
+
   /** Start over: a new conversation, the one before kept open. */
   startOver() {
     this.newConversation();
@@ -613,6 +804,46 @@ if (typeof window !== 'undefined') {
     // While one streams, only the list is read again: where the others are.
     if (chat.loaded) void chat.load();
   });
+}
+
+/** Activity's groups, in the order it shows them. */
+export type ActivityGroup = 'waiting' | 'working' | 'done' | 'failed' | 'rest';
+
+/** One line of Activity: a conversation, or a sub-session under it. */
+export interface ActivityRow {
+  id: string;
+  title: string;
+  /** A sub-session's name, and the conversation that started it. */
+  name?: string;
+  parent?: string;
+  mode?: string;
+  state: string;
+  reason?: string;
+  unseen?: boolean;
+  asking: ChatAsked[];
+}
+
+export function groupOf(r: { state: string; unseen?: boolean }): ActivityGroup {
+  switch (r.state) {
+    case 'waiting': return 'waiting';
+    case 'working':
+    case 'waiting_sessions': return 'working';
+    case 'done': return r.unseen ? 'done' : 'rest';
+    case 'failed': return 'failed';
+    case 'stopped': return r.unseen ? 'failed' : 'rest';
+    default: return 'rest';
+  }
+}
+
+/** Starts something that runs on the server and lets it go once it has
+ *  begun: the first event says the server took it. */
+async function fire(go: (onEvent: (e: ChatEvent) => void, signal: AbortSignal) => Promise<void>): Promise<void> {
+  const c = new AbortController();
+  try {
+    await go(() => c.abort(), c.signal);
+  } catch (err) {
+    if (!(err instanceof DOMException && err.name === 'AbortError')) throw err;
+  }
 }
 
 /** One of the person's open conversations or sub-sessions, by id. */

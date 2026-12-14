@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { chat, doWaitingFromChat, standing, suggestions } from './chat.svelte';
+import { describe, expect, it, vi } from 'vitest';
+import { chat, doWaitingFromChat, groupOf, standing, suggestions } from './chat.svelte';
 import type { ChatState } from './types';
 
 const page = { id: 'd1', title: 'Leave policy', address: 'wiki:hr/leave-policy', space: 'wiki' };
@@ -151,5 +151,82 @@ describe('several conversations', () => {
     expect(chat.fresh).toBe(true);
     expect(chat.current).toBeNull();
     expect(chat.items).toEqual([]);
+  });
+});
+
+describe('Activity', () => {
+  it('sorts every conversation and sub-session by what it needs', () => {
+    const at = '2026-12-14T10:00:00Z';
+    chat.state = {
+      conversation: null, closed: [], models: ['m'], model: 'm', busy: false,
+      budget: { cents: 500, spent_micros: 0 }, refusal: '', agents: [],
+      open: [
+        { id: 'c1', title: 'Pricing', state: 'waiting', created_at: at, updated_at: at,
+          asking: [{ id: 't1', tool: 'create_document', sentence: 'Create the page Notes' }],
+          subs: [
+            { id: 's1', name: 'check-a', title: 'Check A', mode: 'read', state: 'done', unseen: true, created_at: at, updated_at: at },
+            { id: 's2', name: 'check-b', title: 'Check B', mode: 'write', state: 'working', created_at: at, updated_at: at },
+          ] },
+        { id: 'c2', title: 'Leave', state: 'idle', created_at: '2026-12-14T11:00:00Z', updated_at: at },
+        { id: 'c3', title: 'Old', state: 'failed', state_reason: 'The model failed', created_at: at, updated_at: at },
+      ],
+    } as unknown as ChatState;
+    const act = chat.activity;
+    expect(act.waiting.map((r) => r.id)).toEqual(['c1']);
+    expect(act.waiting[0].asking[0].sentence).toBe('Create the page Notes');
+    expect(act.working.map((r) => r.name)).toEqual(['check-b']);
+    expect(act.done.map((r) => r.parent)).toEqual(['Pricing']);
+    expect(act.failed.map((r) => r.reason)).toEqual(['The model failed']);
+    expect(act.rest.map((r) => r.id)).toEqual(['c2']);
+    expect(chat.waitingCount).toBe(1);
+  });
+
+  it('keeps what was seen out of the groups that ask for a look', () => {
+    expect(groupOf({ state: 'done', unseen: false })).toBe('rest');
+    expect(groupOf({ state: 'stopped', unseen: true })).toBe('failed');
+    expect(groupOf({ state: 'waiting_sessions' })).toBe('working');
+  });
+
+  it('takes commands from the message box, and leaves other text a message', () => {
+    expect(chat.command('/sessions')).toBe(true);
+    expect(chat.activityOpen).toBe(true);
+    chat.activityOpen = false;
+    expect(chat.command('/etc/hosts is odd')).toBe(false);
+    // A sub-session belongs to a conversation: in a new one, it says so.
+    chat.state = { ...chat.state!, open: [] };
+    chat.fresh = true;
+    expect(chat.command('/spawn check page A')).toBe(true);
+    expect(chat.notice?.text).toContain('send a message first');
+  });
+});
+
+describe('notifications', () => {
+  it('tell when a conversation needs the person or finished, once, and not when nothing moved', () => {
+    const shown: { title: string; body?: string }[] = [];
+    class Fake {
+      onclick: (() => void) | null = null;
+      constructor(title: string, o?: { body?: string }) { shown.push({ title, body: o?.body }); }
+      close() {}
+    }
+    vi.stubGlobal('Notification', Fake);
+    chat.notifications = 'granted';
+    const at = '2026-12-14T10:00:00Z';
+    const one = (state: string, subState: string) => ({
+      conversation: null, closed: [], models: ['m'], model: 'm', busy: false, budget: { cents: 500, spent_micros: 0 }, refusal: '', agents: [],
+      open: [{ id: 'n1', title: 'Notes', state, created_at: at, updated_at: at,
+        subs: [{ id: 'n2', name: 'look-c', title: 'Look over C', mode: 'read', state: subState, created_at: at, updated_at: at }] }],
+    }) as unknown as ChatState;
+    const set = (s: ChatState) => (chat as unknown as { setState(s: ChatState): void }).setState(s);
+    set(one('working', 'working'));
+    expect(shown).toEqual([]);
+    set(one('waiting', 'done'));
+    expect(shown).toEqual([{ title: 'Notes', body: 'Waits for your yes' }, { title: 'Look over C', body: 'Finished, and reported' }]);
+    set(one('waiting', 'done'));
+    expect(shown).toHaveLength(2);
+    set(one('working', 'done'));
+    set(one('idle', 'done'));
+    expect(shown[2]).toEqual({ title: 'Notes', body: 'Answered' });
+    chat.notifications = 'default';
+    vi.unstubAllGlobals();
   });
 });

@@ -16,6 +16,7 @@
   import { api } from '$lib/api';
   import { budgetLeft, budgetShare, modelName } from '$lib/chat';
   import { chat, MAX_ATTACHMENTS } from '$lib/chat.svelte';
+  import { commandQuery, commandsFor, type ChatCommand } from '$lib/chatCommands';
   import { dollars, spent } from '$lib/money';
   import { recent } from '$lib/recent.svelte';
 
@@ -109,10 +110,47 @@
       chat.ask(text);
       return;
     }
+    // A command (/spawn, /stop …) works even while an answer is written.
+    if (chat.command(text)) {
+      draft = '';
+      mention = null;
+      return;
+    }
     if (!chat.canSend) return;
     draft = '';
     mention = null;
     chat.send(text);
+  }
+
+  /* --- / for a command (adr/0070) ------------------------------------ */
+
+  const commands = $derived.by(() => {
+    if (home) return [];
+    const q = commandQuery(draft);
+    if (q === null) return [];
+    const top = chat.family;
+    return commandsFor(q, {
+      inConversation: !!top,
+      hasSubs: !!top?.subs?.length,
+      working: chat.streaming || top?.state === 'working' || !!top?.subs?.some((x) => x.state === 'working'),
+    });
+  });
+  let cmdActive = $state(0);
+  $effect(() => {
+    void commands.length;
+    cmdActive = 0;
+  });
+
+  function pickCommand(c: ChatCommand) {
+    draft = `/${c.name}${c.args ? ' ' : ''}`;
+    if (!c.args) {
+      send();
+      return;
+    }
+    requestAnimationFrame(() => {
+      box?.focus();
+      box?.setSelectionRange(draft.length, draft.length);
+    });
   }
 
   /** Puts a beginning in the box and the cursor after it: Home's starters. */
@@ -250,6 +288,12 @@
   }
 
   function onKey(e: KeyboardEvent) {
+    if (commands.length) {
+      if (e.key === 'ArrowDown') { cmdActive = (cmdActive + 1) % commands.length; e.preventDefault(); return; }
+      if (e.key === 'ArrowUp') { cmdActive = (cmdActive - 1 + commands.length) % commands.length; e.preventDefault(); return; }
+      if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { pickCommand(commands[cmdActive]); e.preventDefault(); return; }
+      if (e.key === 'Escape') { draft = ''; e.stopPropagation(); return; }
+    }
     if (mention && picks.length) {
       if (e.key === 'ArrowDown') { active = (active + 1) % picks.length; e.preventDefault(); return; }
       if (e.key === 'ArrowUp') { active = (active - 1 + picks.length) % picks.length; e.preventDefault(); return; }
@@ -313,6 +357,16 @@
       </div>
     {/if}
     <div class="write">
+      {#if commands.length}
+        <ul class="picks" role="listbox" aria-label="Commands">
+          {#each commands as c, i (c.name)}
+            <li role="option" aria-selected={i === cmdActive} class:on={i === cmdActive}
+              onmousedown={(e) => { e.preventDefault(); pickCommand(c); }}>
+              <span class="pt">/{c.name}{#if c.args}<span class="faint args">{c.args}</span>{/if}</span><span class="pa faint">{c.what}</span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
       {#if mention && picks.length}
         <ul class="picks" role="listbox" aria-label="Pages">
           {#each picks as p, i (p.id)}
@@ -506,4 +560,5 @@
   .paste .label { font-size: var(--step--1); color: var(--text-muted); }
   .paste textarea { resize: vertical; line-height: var(--leading-page); }
   .paste .actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
+  .args { margin-left: 0.5ch; }
 </style>

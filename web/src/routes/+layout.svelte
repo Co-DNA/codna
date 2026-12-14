@@ -36,6 +36,7 @@
   import Archive from '@lucide/svelte/icons/archive';
   import FileOutput from '@lucide/svelte/icons/file-output';
   import Trash2 from '@lucide/svelte/icons/trash-2';
+  import ChatActivity from '$lib/ChatActivity.svelte';
   import { api } from '$lib/api';
   import { arriving } from '$lib/arriving.svelte';
   import { normalizePath, parseAddress } from '$lib/address';
@@ -228,6 +229,9 @@
       shortcuts.register('mod+j', 'Open or close the chat', () => {
         if (page.route.id === '/chat') chat.focusTick++;
         else if (!viewAs.agent) chat.toggle();
+      }),
+      shortcuts.register('mod+.', 'Activity: every conversation and where it stands', () => {
+        if (!viewAs.agent) chat.activityOpen = !chat.activityOpen;
       }),
       shortcuts.register('F6', 'Move between the sidebar, the page and the chat', cycleZone),
       // Two keys in turn, G then where: the sections a person moves between.
@@ -776,6 +780,7 @@
     <ScheduleMeetingDialog bind:open={scheduling} />
   {/if}
   <Palette />
+  <ChatActivity />
   <ListenBar />
   <Toasts />
 {/if}

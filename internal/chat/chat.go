@@ -667,7 +667,7 @@ func (s *Service) State(ctx context.Context, actor domain.Actor) (State, error) 
 	}
 	for _, c := range open {
 		state, reason := s.stateOf(c)
-		out.Open = append(out.Open, OpenOne{ID: c.ID, Title: c.Title, State: state, StateReason: reason, Unseen: unseen(c, state), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Subs: byParent[c.ID]})
+		out.Open = append(out.Open, OpenOne{ID: c.ID, Title: c.Title, State: state, StateReason: reason, Unseen: unseen(c, state), Asking: asking(c, state), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Subs: byParent[c.ID]})
 	}
 	closed, err := s.store.ClosedChatConversations(ctx, actor.ID)
 	if err != nil {

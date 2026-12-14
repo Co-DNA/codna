@@ -5,7 +5,8 @@ conversations too, and sub-sessions change pages without asking by default. Amen
 [0050](0050-a-person-can-talk-to-codna-in-a-chat.md). Built in phases; **phases 1 to 3 are built**: answers run on
 the server, under a lease, and a window follows them again; a person keeps several open
 conversations, up to three answering at once; a conversation starts sub-sessions and goes on with
-their reports. Phase 4 is not.
+their reports. Activity, the person's commands and notifications are built too (see below). Phase 4
+is not.
 
 ## Context
 
@@ -72,6 +73,18 @@ sorts them by what needs the person.
    closing it closes them. A sub-session that ends is `done`; written to again, it works again.
    The nightly memory ([0052](0052-a-persons-chat-learns-each-night-into-a-memory-they-own.md)) reads
    a person's conversations, not their sub-sessions, whose briefs the model wrote.
+
+   Activity, commands and notifications, as built: the list of open conversations says, for each
+   one waiting, what it asks (`asking`: each call's id and sentence), so Activity (⌘. in the web
+   app and the desktop app) answers Do it / Don't without opening it. A sub-session that finished
+   stays new (`unseen`) until its person looks, as a failed or stopped answer does. The person's
+   commands are typed in the message box: `/spawn [--mode m] brief` starts a sub-session at once,
+   as its person, without a card to answer (the person asked for it); `/open`, `/send`, `/stop`
+   and `/sessions` act on the conversations directly; `/wait` and `/report` are said to the
+   conversation as a message, for its model to carry out with its own tools, so the person and
+   the model share one way of waiting. Notifications are the app's: the web app asks the browser,
+   the desktop app the system, and each tells only of a change of state in a conversation the
+   person is not looking at.
 
 ## Consequences
 

@@ -42,6 +42,7 @@ var costly = map[string]bool{
 	"POST /api/automations/{id}/run":              true,
 	"POST /api/chat/messages":                     true,
 	"POST /api/chat/decide":                       true,
+	"POST /api/chat/conversations/{id}/sessions":  true,
 	"POST /api/agents/{id}/improve":               true,
 	"POST /api/automations/{id}/improve":          true,
 }

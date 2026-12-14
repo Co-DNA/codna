@@ -168,14 +168,48 @@ type OpenOne struct {
 	State       string    `json:"state"`
 	StateReason string    `json:"state_reason,omitempty"`
 	Unseen      bool      `json:"unseen,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	// Asking is what it waits on the person for, when it waits: each
+	// change it would make, to answer from a list of every conversation
+	// (Activity, docs/adr/0070) without opening it.
+	Asking    []Asked   `json:"asking,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 	// Subs is its open sub-sessions, in the order they started
 	// (docs/adr/0070, phase 3).
 	Subs []Sub `json:"subs,omitempty"`
 }
 
-// unseen says a conversation failed or stopped since its person last looked.
+// unseen says a conversation failed or stopped, or a sub-session finished,
+// since its person last looked.
 func unseen(row sqlcgen.ChatConversation, state string) bool {
-	return (state == StateFailed || state == StateStopped) && (row.SeenAt == nil || row.SeenAt.Before(row.UpdatedAt))
+	return (state == StateFailed || state == StateStopped || state == StateDone) && (row.SeenAt == nil || row.SeenAt.Before(row.UpdatedAt))
+}
+
+// Asked is one change a conversation waits on its person for: decide it
+// with its id, as a Do it / Don't in the conversation would.
+type Asked struct {
+	ID       string `json:"id"`
+	Tool     string `json:"tool"`
+	Sentence string `json:"sentence"`
+}
+
+// asking lists the changes a waiting conversation asks its person about.
+func asking(row sqlcgen.ChatConversation, state string) []Asked {
+	if state != StateWaiting {
+		return nil
+	}
+	w := readWaiting(row.Waiting)
+	if w == nil {
+		return nil
+	}
+	var out []Asked
+	for _, c := range w.Calls {
+		if _, held := w.Sessions[c.ID]; held {
+			continue
+		}
+		if _, done := w.Results[c.ID]; !done {
+			out = append(out, Asked{ID: c.ID, Tool: c.Name, Sentence: Describe(c.Name, c.Input)})
+		}
+	}
+	return out
 }
