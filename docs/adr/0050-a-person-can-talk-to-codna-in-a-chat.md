@@ -101,7 +101,9 @@ The chat is an AI tool the person uses, in the same way as their Claude connecte
   tool is, and follows one when it fits.
 - **Limits for each message:** at most 25 tool calls, and answers as long as an ask's. With each
   message the model gets at most 100,000 tokens of the conversation, the oldest turns left out first.
-  The person is told once that starts happening.
+  The person is told once that starts happening. Since 2026-12-16, what tools answered before the
+  person's latest message, and long values the model wrote into its calls then, are given again cut
+  to their first 2,000 characters.
 
 ### Connections come later, by the same rules
 

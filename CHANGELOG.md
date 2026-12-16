@@ -35,6 +35,11 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 
 ### Changed
 
+- Once a person writes again, what CoDNA's tools answered earlier in the conversation is sent to
+  the chat's model cut to its first 2,000 characters, as are long values the model wrote into its
+  calls then; the turn in progress is sent whole. A page read once is no longer sent whole with
+  every message after it, so a long conversation costs much less. The model calls the tool again
+  when it needs the rest.
 - The chat sends its model CoDNA's core tools with each call, and names the rest, which the model
   turns on when it needs them. A call carries about 5,000 tokens of tools where every tool came to
   about 18,700, so the chat costs less from the same budget.

@@ -483,7 +483,7 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 		if err != nil {
 			return err
 		}
-		sent, _ := fit(msgs)
+		sent, _ := fit(trimmed(msgs))
 		// The folder the person wrote from, if any: its tools, and what
 		// the model is told of it (docs/adr/0071).
 		local := localOf(msgs)

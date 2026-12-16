@@ -43,6 +43,10 @@ const (
 	MaxContextTokens = 100_000
 	// MaxToolResult is how much of one tool's answer the model is given.
 	MaxToolResult = 40_000
+	// OldResultChars is how much of a tool's answer, or of a value the
+	// model wrote into a call, the model is given again once the person
+	// has written since (history.go).
+	OldResultChars = 2_000
 	// MaxMessage is how long a person's message may be.
 	MaxMessage = 20_000
 	// ConversationKept is how long a closed conversation is kept.
@@ -792,7 +796,7 @@ func (s *Service) view(ctx context.Context, actor domain.Actor, row sqlcgen.Chat
 		}
 	}
 	c.Items = items(msgs, w, func(call model.Block) *Preview { return s.preview(ctx, actor, call) })
-	_, cut := fit(msgs)
+	_, cut := fit(trimmed(msgs))
 	c.Long = cut
 	return c, nil
 }

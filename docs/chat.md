@@ -150,6 +150,12 @@ The chat is an AI tool its person uses, as their Claude connected over MCP is.
 
 One message may call at most 25 tools. With each call, the model is given at most about 100,000
 tokens of the conversation, the oldest turns left out first; the page says when that has started.
+What tools answered before the person's latest message is given again cut to its first 2,000
+characters, and so are long values the model wrote into its calls then, such as a page it saved:
+the model has answered from them, and calls the tool again if it needs the rest. The turn in
+progress is given whole. A page read once is no longer sent whole with every message after it, and
+the start of the conversation is sent the same way each time, so the provider's cache still serves
+it.
 
 ## Several conversations
 

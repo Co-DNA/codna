@@ -460,6 +460,55 @@ func TestTheListPriceChangesOnItsDate(t *testing.T) {
 	}
 }
 
+// Once the person writes again, a page a tool read in the turn before is
+// sent cut to its start; in the turn it was read, the model has it whole.
+func TestAnEarlierTurnsPageReadIsSentCut(t *testing.T) {
+	h := setup(t)
+	_ = h.chat.SetDefaultBudget(ctx(), mgmt, 500)
+	long := strings.Repeat("Leave is booked in the HR system. ", 400)
+	if _, err := document.New(st).Create(ctx(), h.ana, document.CreateInput{Space: domain.SpaceWiki, Path: "hr", Title: "Leave policy", Content: long}); err != nil {
+		t.Fatal(err)
+	}
+	h.prov.scripts = [][]string{
+		callsTool("toolu_1", "get_document", `{"document":"wiki:hr/leave-policy"}`, 1000),
+		says("It says leave is booked in the HR system."),
+		says("Yes, that is all it says."),
+	}
+	var ev events
+	if err := h.chat.Send(ctx(), h.ana, "What does the leave policy say?", "", nil, ev.emit); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.chat.Send(ctx(), h.ana, "Is that all?", "", nil, ev.emit); err != nil {
+		t.Fatal(err)
+	}
+	resultIn := func(call int) string {
+		h.prov.mu.Lock()
+		defer h.prov.mu.Unlock()
+		for _, m := range h.prov.sent[call]["messages"].([]any) {
+			for _, c := range m.(map[string]any)["content"].([]any) {
+				if b := c.(map[string]any); b["type"] == "tool_result" {
+					return b["content"].(string)
+				}
+			}
+		}
+		return ""
+	}
+	if whole := resultIn(1); !strings.Contains(whole, long) {
+		t.Errorf("in the turn it was read, the page was sent as %d characters", len(whole))
+	}
+	cut := resultIn(2)
+	if strings.Contains(cut, long) || len([]rune(cut)) > chat.OldResultChars+200 || !strings.Contains(cut, "Call the tool again for the rest.") {
+		t.Errorf("a turn later, the page was sent as %d characters", len(cut))
+	}
+	state, err := h.chat.State(ctx(), h.ana)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Conversation.Long {
+		t.Error("the conversation says earlier messages are left out")
+	}
+}
+
 // With no budget set, nobody can chat, and the page says why.
 func TestThereIsNoChatWithoutABudget(t *testing.T) {
 	h := setup(t)
