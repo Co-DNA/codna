@@ -259,7 +259,7 @@ func nightText(rows []sqlcgen.ChatMessagesBetweenRow) string {
 				fmt.Fprintf(&b, "Person: %s\n", strings.TrimSpace(stripNote(blk.Text)))
 			case blk.Type == model.BlockText && strings.TrimSpace(blk.Text) != "":
 				fmt.Fprintf(&b, "Chat: %s\n", strings.TrimSpace(blk.Text))
-			case blk.Type == model.BlockToolUse:
+			case blk.Type == model.BlockToolUse && blk.Name != moreToolsName:
 				fmt.Fprintf(&b, "(the chat called %s with %s)\n", blk.Name, cutRunes(string(blk.Input), 400))
 			case blk.Type == model.BlockToolResult && (blk.Text == declinedText || blk.Text == unansweredText):
 				fmt.Fprintf(&b, "(the person said Don't to %s)\n", blk.Name)

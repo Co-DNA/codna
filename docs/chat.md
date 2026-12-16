@@ -114,6 +114,12 @@ The chat is an AI tool its person uses, as their Claude connected over MCP is.
 - **Its tools are CoDNA's MCP tools** ([mcp.md](mcp.md)), the same list with the same checks,
   called inside the instance. It is told CoDNA's instructions and the person's skills
   ([skills.md](skills.md)), as an AI tool that connects is.
+- **It is given the tools it needs.** Every call to the model carries the core tools, for
+  finding, reading and writing pages, commenting and asking agents. The rest are listed by name
+  in what the model is told, and it turns on those it needs. A tool turned on stays on for the
+  rest of the conversation. The core and the list of the rest come to about 5,000 tokens a
+  call, where all of CoDNA's tools came to about 18,700. The person never sees a tool being
+  turned on.
 - **It asks before it changes anything.** A tool marked read-only runs straight away. Every other
   one, which writes, shares, moves, deletes, sends or switches something on, is shown first as one
   sentence, such as *Share "Loan scoring" with product@acme.ge, to edit*, with **Do it** and

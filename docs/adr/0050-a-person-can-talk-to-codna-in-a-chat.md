@@ -64,7 +64,9 @@ The chat is an AI tool the person uses, in the same way as their Claude connecte
 - **Its tools are CoDNA's MCP tools** ([mcp.md](../mcp.md)): the same list, with the same checks,
   called inside the instance. It searches, reads, writes and edits pages, publishes dashboards and
   sheets, comments, suggests edits, puts questions and sets up automations, because a person's Claude
-  can.
+  can. Since 2026-12-16 a call to the model carries only the core tools, and the model turns on
+  the others it needs from a list of their names. The list stays the same, and a call costs about
+  5,000 tokens of tools where all of them cost about 18,700 ([chat.md](../chat.md)).
 - **It can ask the agents its person may ask**
   ([0051](0051-an-agent-can-be-asked-by-the-people-it-is-shared-with.md)). An agent answers from
   what is shared with it, so a team can give its knowledge to one agent instead of sharing the

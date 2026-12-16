@@ -426,22 +426,25 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 		return fmt.Errorf("reach CoDNA's tools: %w", err)
 	}
 	defer session.Close()
-	tools, specs, err := toolList(ctx, session)
+	tools, all, err := toolList(ctx, session)
 	if err != nil {
 		s.finish(ctx, use.ID, "failed", "CoDNA's tools could not be listed")
 		return err
 	}
-	frame := s.frame(actor, session.InitializeResult().Instructions) + s.memoryFrame(ctx, actor)
+	// CoDNA's tools beyond the core are named in the frame and given once
+	// turned on (toolset.go); the chat's own follow them.
+	frame := s.frame(actor, session.InitializeResult().Instructions) + catalogue(all) + s.memoryFrame(ctx, actor)
+	var chatSpecs []model.ToolSpec
 	if sub {
 		frame += subFrame(row)
 	} else {
 		if on, _, _, err := s.memoryOn(ctx, actor.ID); err == nil && on && s.docs != nil {
-			specs = append(specs, memorySpecs()...)
+			chatSpecs = append(chatSpecs, memorySpecs()...)
 		}
-		specs = append(specs, subSpecs()...)
+		chatSpecs = append(chatSpecs, subSpecs()...)
 	}
 
-	baseFrame, baseSpecs := frame, specs
+	baseFrame := frame
 
 	stopped := func() error {
 		reason := stopReason(ctx)
@@ -484,10 +487,11 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 		// The folder the person wrote from, if any: its tools, and what
 		// the model is told of it (docs/adr/0071).
 		local := localOf(msgs)
-		frame, specs = baseFrame, baseSpecs
+		frame = baseFrame
+		specs := append(toolSet(all, sent), chatSpecs...)
 		if local != nil && !sub {
 			frame += localFrame(local)
-			specs = append(slices.Clip(specs), localSpecs()...)
+			specs = append(specs, localSpecs()...)
 			maxCalls = MaxLocalToolCalls
 		}
 		turn := model.Turn{Model: ref, Frame: frame, Tools: specs, Messages: plain(sent), Owner: actor.ID}
@@ -568,6 +572,10 @@ func (s *Service) run(ctx context.Context, actor domain.Actor, convID uuid.UUID,
 				// asked only about what they are shown.
 				w.Results[call.ID] = model.Block{Type: model.BlockToolResult, ID: call.ID, Name: call.Name, IsError: true,
 					Text: "Not run: what the tool was given is not a JSON object, so it could not be shown to the person. Call it again with its arguments as an object."}
+			case call.Name == moreToolsName:
+				// Turning tools on changes nothing: at once, unseen.
+				w.Results[call.ID] = moreTools(call, tools)
+				_ = s.store.AddChatUseTool(ctx, sqlcgen.AddChatUseToolParams{ID: use.ID, Tool: call.Name})
 			case localTools[call.Name] && (local == nil || sub):
 				w.Results[call.ID] = model.Block{Type: model.BlockToolResult, ID: call.ID, Name: call.Name, IsError: true,
 					Text: "Not run: this message was not sent from a folder on the person's computer, so there is none to work in."}

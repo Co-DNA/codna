@@ -870,6 +870,9 @@ func items(msgs []stored, w *waiting, preview func(model.Block) *Preview) []Item
 				}
 				text.WriteString(b.Text)
 			case model.BlockToolUse:
+				if b.Name == moreToolsName {
+					continue // turning tools on is the chat's own business
+				}
 				v := ToolView{ID: b.ID, Name: b.Name, Sentence: Describe(b.Name, b.Input), State: ToolDone}
 				switch r, ok := results[b.ID]; {
 				case asked[b.ID]:
