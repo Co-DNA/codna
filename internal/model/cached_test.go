@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 // What a provider read from its cache counts at the price's cached figure;
@@ -101,5 +102,40 @@ func TestAnAskCountsCachedTokens(t *testing.T) {
 				t.Errorf("cost %d, want %d", cost, c.cost)
 			}
 		})
+	}
+}
+
+// Gemini 3.8 Flash counts at Google's introductory rates until the end of
+// 2026 and at twice them from midnight UTC on 1 January 2027; a model with
+// no later price keeps its own.
+func TestAListPriceChangesWhenAnnounced(t *testing.T) {
+	const flash = "gemini/gemini-3.8-flash"
+	newYear := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		at   time.Time
+		want Price
+	}{
+		{time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC), Price{In: 0.75, Out: 3.75, Cached: 0.075}},
+		{newYear.Add(-time.Second), Price{In: 0.75, Out: 3.75, Cached: 0.075}},
+		{newYear, Price{In: 1.50, Out: 7.50, Cached: 0.15}},
+		{newYear.In(time.FixedZone("Tbilisi", 4*3600)).Add(time.Hour), Price{In: 1.50, Out: 7.50, Cached: 0.15}},
+		{time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), Price{In: 1.50, Out: 7.50, Cached: 0.15}},
+	} {
+		if got, ok := listPrice(flash, c.at); !ok || got != c.want {
+			t.Errorf("at %s: %+v, want %+v", c.at, got, c.want)
+		}
+	}
+	if got, ok := listPrice("anthropic/claude-sonnet-5-5", newYear); !ok || got != (Price{In: 2, Out: 10}) {
+		t.Errorf("sonnet after the new year: %+v", got)
+	}
+	if _, ok := listPrice("openai/gpt-5.2", newYear); ok {
+		t.Error("a model with no list price got one")
+	}
+	for m, later := range laterPrices {
+		for i := 1; i < len(later); i++ {
+			if !later[i-1].From.Before(later[i].From) {
+				t.Errorf("%s: later prices are out of order", m)
+			}
+		}
 	}
 }

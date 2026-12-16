@@ -506,15 +506,17 @@ codna automations switch model on
 codna model usage                      # this month: person, automation, model, tokens, cost
 ```
 
-Every ask is recorded: when, whose automation and which run, the model, the tokens in and out,
-what it cost at the model's list price, and how it went. CoDNA knows Anthropic's and Gemini's list
-prices; an OpenAI model needs one set (`--price openai/gpt-5.2=1.25/10/0.125`, dollars per million
-tokens in, out and read from OpenAI's cache), and management can correct any. Without the third
-figure, what OpenAI or Gemini read from its cache counts at the full input price; Anthropic's cache
-reads count at a tenth of it. Management reads everyone's use by person,
-automation and model; a person sees their own in each run's record, on each agent's page and in
-their settings (`GET /api/models/usage`). An agent learns which models it may name, their prices
-and what is left of the budget from the `list_models` MCP tool, a person from `GET /api/models`.
+Every ask is recorded: when, whose automation and which run, the model, the tokens in and out, what
+it cost at the model's list price, and how it went. CoDNA knows Anthropic's and Gemini's list
+prices, and a change a provider has announced takes effect on its date by itself (Gemini 3.8 Flash
+doubles from midnight UTC on 1 January 2027); an OpenAI model needs one set
+(`--price openai/gpt-5.2=1.25/10/0.125`, dollars per million tokens in, out and read from OpenAI's
+cache), and management can correct any. Without the third figure, what OpenAI or Gemini read from
+its cache counts at the full input price; Anthropic's cache reads count at a tenth of it. Management
+reads everyone's use by person, automation and model; a person sees their own in each run's record,
+on each agent's page and in their settings (`GET /api/models/usage`). An agent learns which models
+it may name, their prices and what is left of the budget from the `list_models` MCP tool, a person
+from `GET /api/models`.
 
 ### Agents
 

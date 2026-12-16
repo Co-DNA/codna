@@ -94,6 +94,34 @@ var listPrices = map[string]Price{
 	Gemini + "/gemini-3.8-flash":     {In: 0.75, Out: 3.75, Cached: 0.075},
 }
 
+// laterPrice is a list price a provider has announced, from when it holds.
+type laterPrice struct {
+	From time.Time
+	Price
+}
+
+// laterPrices are the list prices announced for later, by model, in order.
+// Google lists Gemini 3.8 Flash at twice its introductory rates "starting
+// January 1, 2027" and names no time zone: it is counted from midnight UTC,
+// which is a few hours early for Google's Pacific time, never late.
+var laterPrices = map[string][]laterPrice{
+	Gemini + "/gemini-3.8-flash": {
+		{From: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), Price: Price{In: 1.50, Out: 7.50, Cached: 0.15}},
+	},
+}
+
+// listPrice is a model's list price at a moment: the last one announced for
+// it that has begun.
+func listPrice(m string, at time.Time) (Price, bool) {
+	p, ok := listPrices[m]
+	for _, later := range laterPrices[m] {
+		if !at.Before(later.From) {
+			p, ok = later.Price, true
+		}
+	}
+	return p, ok
+}
+
 // The settings management keeps, as model.* in settings.
 const (
 	settingAllowed = "model.allowed"
@@ -211,7 +239,7 @@ func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	for _, m := range out.Allowed {
 		if p, ok := corrected[m]; ok {
 			out.Prices[m] = p
-		} else if p, ok := listPrices[m]; ok {
+		} else if p, ok := listPrice(m, s.now()); ok {
 			out.Prices[m] = p
 		}
 	}

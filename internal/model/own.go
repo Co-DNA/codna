@@ -98,7 +98,8 @@ func (s *Service) OwnPrice(ctx context.Context, ref string) Price {
 			return p
 		}
 	}
-	return listPrices[m]
+	p, _ := listPrice(m, s.now())
+	return p
 }
 
 func (s *Service) ownKeysOn(ctx context.Context) (bool, error) {

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -418,6 +419,44 @@ func TestTheChatTalksToOpenAI(t *testing.T) {
 	// 30 + 20 out at $10 a million tokens.
 	if want := int64(3000*1.25 + 2000*0.125 + 50*10); state.Budget.SpentMicros != want {
 		t.Errorf("spent %d micros, want %d", state.Budget.SpentMicros, want)
+	}
+}
+
+// The instance's prices follow Gemini 3.8 Flash's list price to Google's new
+// rates on 1 January 2027 by themselves; a price management set stays.
+func TestTheListPriceChangesOnItsDate(t *testing.T) {
+	setup(t)
+	const flash = "gemini/gemini-3.8-flash"
+	box, err := secrets.New(strings.Repeat("ab", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(when time.Time) model.Settings {
+		t.Helper()
+		st, err := model.New(st, box, model.WithClock(func() time.Time { return when })).Settings(ctx())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	allowed := []string{sonnet, flash}
+	if _, err := model.New(st, box).Set(ctx(), mgmt, model.Change{Allowed: &allowed}); err != nil {
+		t.Fatal(err)
+	}
+	if p := at(time.Date(2026, 12, 31, 23, 59, 0, 0, time.UTC)).Prices[flash]; p != (model.Price{In: 0.75, Out: 3.75, Cached: 0.075}) {
+		t.Errorf("on new year's eve: %+v", p)
+	}
+	if p := at(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)).Prices[flash]; p != (model.Price{In: 1.50, Out: 7.50, Cached: 0.15}) {
+		t.Errorf("on new year's day: %+v", p)
+	}
+	if p := at(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)).Prices[sonnet]; p != (model.Price{In: 2, Out: 10}) {
+		t.Errorf("sonnet on new year's day: %+v", p)
+	}
+	if _, err := model.New(st, box).Set(ctx(), mgmt, model.Change{Prices: map[string]model.Price{flash: {In: 1, Out: 5, Cached: 0.1}}}); err != nil {
+		t.Fatal(err)
+	}
+	if p := at(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)).Prices[flash]; p != (model.Price{In: 1, Out: 5, Cached: 0.1}) {
+		t.Errorf("management's price on new year's day: %+v", p)
 	}
 }
 

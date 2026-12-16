@@ -42,6 +42,9 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
   one. Gemini 3.8 Flash's cached tokens cost a tenth of its input price; an OpenAI model's count
   once management gives its price a cached figure (`--price openai/gpt-6.2-sol=2/10/0.10`). Tokens
   OpenAI writes to its cache count at a quarter more than the input price, as it bills them.
+- Gemini 3.8 Flash is counted at Google's new list price from midnight UTC on 1 January 2027:
+  $1.50 a million tokens in, $7.50 out and $0.15 read from its cache, twice the introductory
+  rates. The same monthly budget then buys half as many calls; a price management set stays.
 - A chat answer runs on the server: closing the window, sleeping the laptop or losing the network
   no longer stops it, and a window that comes back follows it from where it was. Stop is a button
   of its own. An answer runs at most 15 minutes, and one cut short by a restart says so (ADR 0070).
