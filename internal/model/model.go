@@ -61,18 +61,37 @@ const (
 type Price struct {
 	In  float64 `json:"in"`
 	Out float64 `json:"out"`
+	// Cached is what a token read from the provider's cache costs, where
+	// CoDNA knows it (CachedRate says what counts without it).
+	Cached float64 `json:"cached,omitempty"`
+}
+
+// CachedRate is what a token read from a provider's cache counts at, in
+// dollars per million: the price's own figure where it has one. Anthropic
+// charges a tenth of the input price on every model. OpenAI's and Gemini's
+// discounts differ by model, so without a figure such a token counts at the
+// full input price: the budget may run out before the provider's bill says
+// it should, never after.
+func (p Price) CachedRate(provider string) float64 {
+	switch {
+	case p.Cached > 0:
+		return p.Cached
+	case provider == Anthropic:
+		return p.In / 10
+	}
+	return p.In
 }
 
 // listPrices are the prices CoDNA knows. Management corrects or adds to them
 // (model.prices); a model with no price cannot be asked, since its cost could
-// not be counted against the budget. Gemini 3.8 Flash's is the introductory
-// rate third parties list for it until the end of 2026.
+// not be counted against the budget. Gemini 3.8 Flash's are the introductory
+// rates Google lists for it until the end of 2026.
 var listPrices = map[string]Price{
 	Anthropic + "/claude-fable-5-1":  {In: 10, Out: 50},
 	Anthropic + "/claude-opus-5-5":   {In: 4, Out: 20},
 	Anthropic + "/claude-sonnet-5-5": {In: 2, Out: 10},
 	Anthropic + "/claude-haiku-5-5":  {In: 0.10, Out: 0.50},
-	Gemini + "/gemini-3.8-flash":     {In: 0.75, Out: 3.75},
+	Gemini + "/gemini-3.8-flash":     {In: 0.75, Out: 3.75, Cached: 0.075},
 }
 
 // The settings management keeps, as model.* in settings.
@@ -288,7 +307,7 @@ func (s *Service) Set(ctx context.Context, actor domain.Actor, ch Change) (Setti
 			if !Valid(m) {
 				return Settings{}, domain.Invalid("%q is not a model: write it provider/model", m)
 			}
-			if p.In < 0 || p.Out < 0 {
+			if p.In < 0 || p.Out < 0 || p.Cached < 0 {
 				return Settings{}, domain.Invalid("a price is dollars per million tokens, not less than nothing")
 			}
 			if p.In == 0 && p.Out == 0 {
@@ -427,9 +446,30 @@ func budgetLeft(st Settings) string {
 	return ""
 }
 
-// Cost is what tokens cost at a price, in millionths of a dollar.
+// Cost is what tokens cost at a price, in millionths of a dollar, none of
+// them read from or written to a provider's cache.
 func Cost(p Price, in, out int64) int64 {
-	return int64(math.Round(float64(in)*p.In + float64(out)*p.Out))
+	return p.cost("", tokens{in: in, out: out})
+}
+
+// tokens are what one call read and wrote, as its provider counted them.
+type tokens struct {
+	// in is every token read, those from and into the provider's cache
+	// among them.
+	in int64
+	// cached were read from the provider's cache.
+	cached int64
+	// written were written to it, which Anthropic, and OpenAI on its newer
+	// models, charge a quarter more than the input price for.
+	written int64
+	out     int64
+}
+
+// cost is what a call's tokens cost at a price, in millionths of a dollar.
+func (p Price) cost(provider string, t tokens) int64 {
+	plain := max(t.in-t.cached-t.written, 0)
+	c := micros(plain, p.In) + micros(t.cached, p.CachedRate(provider)) + micros(t.written, p.In*1.25) + micros(t.out, p.Out)
+	return int64(math.Round(c))
 }
 
 func monthStart(t time.Time) time.Time {

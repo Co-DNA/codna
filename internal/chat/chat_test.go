@@ -347,7 +347,8 @@ func (e events) last() chat.Event { return e[len(e)-1] }
 
 // An OpenAI model the instance allows, with a key and a price, is one the
 // chat talks to: it calls CoDNA's tools in OpenAI's shape, is given their
-// results back, and is paid for at the price management set.
+// results back, and is paid for at the price management set, what OpenAI
+// read from its cache at the cached figure.
 func TestTheChatTalksToOpenAI(t *testing.T) {
 	h := setup(t)
 	const gpt = "openai/gpt-5.2"
@@ -355,7 +356,10 @@ func TestTheChatTalksToOpenAI(t *testing.T) {
 		t.Fatal(err)
 	}
 	allowed, def := []string{sonnet, gpt}, gpt
-	if _, err := h.models.Set(ctx(), mgmt, model.Change{Allowed: &allowed, Default: &def, Prices: map[string]model.Price{gpt: {In: 1.25, Out: 10}}}); err != nil {
+	if _, err := h.models.Set(ctx(), mgmt, model.Change{Prices: map[string]model.Price{gpt: {In: 1.25, Out: 10, Cached: -1}}}); err == nil {
+		t.Error("a cached price below nothing was taken")
+	}
+	if _, err := h.models.Set(ctx(), mgmt, model.Change{Allowed: &allowed, Default: &def, Prices: map[string]model.Price{gpt: {In: 1.25, Out: 10, Cached: 0.125}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.chat.SetDefaultBudget(ctx(), mgmt, 500); err != nil {
@@ -377,7 +381,7 @@ func TestTheChatTalksToOpenAI(t *testing.T) {
 		},
 		{
 			`{"choices":[{"index":0,"delta":{"content":"Leave is in [Leave policy](/d/wiki:hr/leave-policy)."},"finish_reason":"stop"}]}`,
-			`{"choices":[],"usage":{"prompt_tokens":3000,"completion_tokens":20}}`,
+			`{"choices":[],"usage":{"prompt_tokens":3000,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":2000}}}`,
 			`[DONE]`,
 		},
 	}
@@ -410,8 +414,9 @@ func TestTheChatTalksToOpenAI(t *testing.T) {
 	if len(items) != 3 || !strings.Contains(items[2].Text, "Leave policy") || items[2].Model != gpt {
 		t.Errorf("items = %+v", items)
 	}
-	// 2000 + 3000 in at $1.25, 30 + 20 out at $10 a million tokens.
-	if want := int64(5000*1.25 + 50*10); state.Budget.SpentMicros != want {
+	// 2000 + 1000 in at $1.25, 2000 read from OpenAI's cache at $0.125, and
+	// 30 + 20 out at $10 a million tokens.
+	if want := int64(3000*1.25 + 2000*0.125 + 50*10); state.Budget.SpentMicros != want {
 		t.Errorf("spent %d micros, want %d", state.Budget.SpentMicros, want)
 	}
 }

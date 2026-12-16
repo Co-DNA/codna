@@ -372,8 +372,7 @@ func (s *Service) anthropicConverse(ctx context.Context, id, key string, t Turn,
 		stop                      string
 	)
 	cost := func() int64 {
-		c := micros(in, price.In) + micros(cacheWrite, price.In*1.25) + micros(cacheRead, price.In*0.1) + micros(out, price.Out)
-		return int64(math.Round(c))
+		return price.cost(Anthropic, tokens{in: in + cacheWrite + cacheRead, cached: cacheRead, written: cacheWrite, out: out})
 	}
 	failed := func(reason string) error {
 		return &ConverseError{Reason: reason, In: in + cacheWrite + cacheRead, Out: out, CostMicros: cost()}
@@ -555,12 +554,13 @@ func (s *Service) geminiConverse(ctx context.Context, id, key string, t Turn, pr
 	raw, _ := json.Marshal(body)
 
 	var (
-		blocks              []Block
-		prompt, outT, think int64
-		finish              string
-		blocked             string
+		blocks                      []Block
+		prompt, cached, outT, think int64
+		finish                      string
+		blocked                     string
 	)
-	cost := func() int64 { return int64(math.Round(micros(prompt, price.In) + micros(outT+think, price.Out))) }
+	// The prompt's count takes in what Gemini read from its cache.
+	cost := func() int64 { return price.cost(Gemini, tokens{in: prompt, cached: cached, out: outT + think}) }
 	failed := func(reason string) error {
 		return &ConverseError{Reason: reason, In: prompt, Out: outT + think, CostMicros: cost()}
 	}
@@ -587,6 +587,7 @@ func (s *Service) geminiConverse(ctx context.Context, id, key string, t Turn, pr
 			} `json:"promptFeedback"`
 			UsageMetadata *struct {
 				Prompt   int64 `json:"promptTokenCount"`
+				Cached   int64 `json:"cachedContentTokenCount"`
 				Output   int64 `json:"candidatesTokenCount"`
 				Thoughts int64 `json:"thoughtsTokenCount"`
 			} `json:"usageMetadata"`
@@ -601,7 +602,7 @@ func (s *Service) geminiConverse(ctx context.Context, id, key string, t Turn, pr
 			return failed("Gemini stopped: " + chunk.Error.Message)
 		}
 		if u := chunk.UsageMetadata; u != nil {
-			prompt, outT, think = max(prompt, u.Prompt), max(outT, u.Output), max(think, u.Thoughts)
+			prompt, cached, outT, think = max(prompt, u.Prompt), max(cached, u.Cached), max(outT, u.Output), max(think, u.Thoughts)
 		}
 		if chunk.PromptFeedback != nil && chunk.PromptFeedback.BlockReason != "" {
 			blocked = chunk.PromptFeedback.BlockReason
@@ -694,9 +695,8 @@ func openaiCallID(id string) string {
 }
 
 // openaiConverse talks to an OpenAI model with chat completions, as an ask
-// does. What it reads from OpenAI's cache is counted at the full price: the
-// discount differs by model and Settings has no figure for it, so the budget
-// may run out before OpenAI's bill says it should, never after.
+// does. What it reads from OpenAI's cache counts at the price's cached
+// figure, or at the full price without one (Price.CachedRate).
 func (s *Service) openaiConverse(ctx context.Context, id, key string, t Turn, price Price, onText func(string)) (Reply, error) {
 	type obj = map[string]any
 	var msgs []obj
@@ -767,13 +767,15 @@ func (s *Service) openaiConverse(ctx context.Context, id, key string, t Turn, pr
 		args     strings.Builder
 	}
 	var (
-		text    strings.Builder
-		calls   []*call
-		in, out int64
-		finish  string
-		refused bool
+		text                     strings.Builder
+		calls                    []*call
+		in, cached, written, out int64
+		finish                   string
+		refused                  bool
 	)
-	cost := func() int64 { return int64(math.Round(micros(in, price.In) + micros(out, price.Out))) }
+	cost := func() int64 {
+		return price.cost(OpenAI, tokens{in: in, cached: cached, written: written, out: out})
+	}
 	failed := func(reason string) error {
 		return &ConverseError{Reason: reason, In: in, Out: out, CostMicros: cost()}
 	}
@@ -795,10 +797,7 @@ func (s *Service) openaiConverse(ctx context.Context, id, key string, t Turn, pr
 				} `json:"delta"`
 				FinishReason string `json:"finish_reason"`
 			} `json:"choices"`
-			Usage *struct {
-				Prompt     int64 `json:"prompt_tokens"`
-				Completion int64 `json:"completion_tokens"`
-			} `json:"usage"`
+			Usage *openaiUsage `json:"usage"`
 			Error *struct {
 				Message string `json:"message"`
 			} `json:"error"`
@@ -812,6 +811,7 @@ func (s *Service) openaiConverse(ctx context.Context, id, key string, t Turn, pr
 		}
 		if u := chunk.Usage; u != nil {
 			in, out = max(in, u.Prompt), max(out, u.Completion)
+			cached, written = max(cached, u.Details.Cached), max(written, u.Details.Written)
 		}
 		if len(chunk.Choices) == 0 {
 			return nil

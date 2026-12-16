@@ -38,6 +38,10 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 - The chat sends its model CoDNA's core tools with each call, and names the rest, which the model
   turns on when it needs them. A call carries about 5,000 tokens of tools where every tool came to
   about 18,700, so the chat costs less from the same budget.
+- What Gemini and OpenAI read from their own caches is counted at the cached price, not the full
+  one. Gemini 3.8 Flash's cached tokens cost a tenth of its input price; an OpenAI model's count
+  once management gives its price a cached figure (`--price openai/gpt-6.2-sol=2/10/0.10`). Tokens
+  OpenAI writes to its cache count at a quarter more than the input price, as it bills them.
 - A chat answer runs on the server: closing the window, sleeping the laptop or losing the network
   no longer stops it, and a window that comes back follows it from where it was. Stop is a button
   of its own. An answer runs at most 15 minutes, and one cut short by a restart says so (ADR 0070).

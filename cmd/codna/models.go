@@ -44,7 +44,7 @@ func modelCmd(ctx context.Context, args []string) error {
 		allowed := flags.String("allowed", "", "the models automations may name, provider/model, comma-separated")
 		def := flags.String("default", "", "the model an automation that names none asks")
 		budget := flags.String("budget", "", "the month's budget in dollars, such as 50; 0 refuses every ask")
-		price := flags.String("price", "", "a model's price in dollars per million tokens: provider/model=IN/OUT, such as openai/gpt-5.2=1.25/10; =0/0 removes a correction")
+		price := flags.String("price", "", "a model's price in dollars per million tokens: provider/model=IN/OUT[/CACHED], such as openai/gpt-5.2=1.25/10/0.125, CACHED being what a token read from the provider's cache costs; =0/0 removes a correction")
 		ownKeys := flags.String("own-keys", "", "on lets people chat on model keys of their own, billed to them; off stops it")
 		if err := m.ready(ctx, parseAll(flags, args) == nil && flags.NArg() == 0); err != nil {
 			return err
@@ -70,14 +70,11 @@ func modelCmd(ctx context.Context, args []string) error {
 			ch.BudgetCents = &cents
 		}
 		if *price != "" {
-			ref, pair, ok := strings.Cut(*price, "=")
-			in, out, ok2 := strings.Cut(pair, "/")
-			pin, err1 := strconv.ParseFloat(in, 64)
-			pout, err2 := strconv.ParseFloat(out, 64)
-			if !ok || !ok2 || err1 != nil || err2 != nil {
-				return fmt.Errorf("--price is provider/model=IN/OUT, such as openai/gpt-5.2=1.25/10")
+			p, err := parsePrice(*price)
+			if err != nil {
+				return err
 			}
-			ch.Prices = map[string]model.Price{ref: {In: pin, Out: pout}}
+			ch.Prices = p
 		}
 		switch *ownKeys {
 		case "":
@@ -182,20 +179,42 @@ func showModels(st model.Settings, asJSON bool) error {
 	fmt.Printf("asking a model  %s (codna automations switch model on|off)\nkeys            %s\nbudget          %s\nown keys        %s\n\n",
 		on, dash(strings.Join(keys, ", ")), budget, own)
 	tw := table()
-	fmt.Fprintln(tw, "MODEL\tDEFAULT\tIN $/M\tOUT $/M\t")
+	fmt.Fprintln(tw, "MODEL\tDEFAULT\tIN $/M\tCACHED $/M\tOUT $/M\t")
 	for _, ref := range st.Allowed {
 		p, ok := st.Prices[ref]
-		in, out := "no price", "no price"
+		in, cached, out := "no price", "no price", "no price"
 		if ok {
+			prov, _, _ := strings.Cut(ref, "/")
 			in, out = strconv.FormatFloat(p.In, 'f', -1, 64), strconv.FormatFloat(p.Out, 'f', -1, 64)
+			cached = strconv.FormatFloat(p.CachedRate(prov), 'f', -1, 64)
 		}
 		def := ""
 		if ref == st.Default {
 			def = "yes"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t\n", ref, def, in, out)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t\n", ref, def, in, cached, out)
 	}
 	return tw.Flush()
+}
+
+// parsePrice reads --price: provider/model=IN/OUT, and what a token read
+// from the provider's cache costs after a third slash if it is known.
+func parsePrice(v string) (map[string]model.Price, error) {
+	bad := fmt.Errorf("--price is provider/model=IN/OUT[/CACHED], such as openai/gpt-5.2=1.25/10/0.125")
+	ref, rest, ok := strings.Cut(v, "=")
+	parts := strings.Split(rest, "/")
+	if !ok || len(parts) < 2 || len(parts) > 3 {
+		return nil, bad
+	}
+	var n [3]float64
+	for i, part := range parts {
+		f, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
+		if err != nil {
+			return nil, bad
+		}
+		n[i] = f
+	}
+	return map[string]model.Price{ref: {In: n[0], Out: n[1], Cached: n[2]}}, nil
 }
 
 // dollars is millionths of a dollar, as dollars and cents.

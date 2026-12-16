@@ -172,7 +172,7 @@ func (w *Worker) Handle(ctx context.Context, ev outbox.Event) error {
 		cost := Cost(price, ae.in, ae.out)
 		return finish(StatusFailed, ae.in, ae.out, cost, &ae.reason, nil)
 	}
-	cost := Cost(price, got.In, got.Out)
+	cost := got.cost(model, price)
 	text := unfence(strings.TrimSpace(got.Text))
 	if text == "" {
 		why := "the model wrote nothing"

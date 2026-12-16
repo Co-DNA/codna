@@ -160,7 +160,7 @@ Running the instance, as management (each change is audited):
   skills writers [--add who,...] [--remove who,...] [--none]
                         The people whose skills reach other people's AI tools; anyone else's skill
                         is listed for them alone, and no one is a skill writer until named
-  model show | set [--allowed m1,m2] [--default m] [--budget DOLLARS] [--price m=IN/OUT]
+  model show | set [--allowed m1,m2] [--default m] [--budget DOLLARS] [--price m=IN/OUT[/CACHED]]
          | key <anthropic|gemini|openai> | unkey <provider> | usage
                         The models automations ask, as provider/model; a key is asked for, and the
                         month's budget is the instance's, which every ask draws on

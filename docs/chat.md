@@ -323,10 +323,11 @@ The chat uses the models the instance allows ([adr/0026](adr/0026-scripts-ask-a-
 provider it can talk to (Anthropic, Gemini and OpenAI), with a key and a known price. The
 instance's default model is the chat's default, if the chat can use it; otherwise the first of them
 is. CoDNA knows no OpenAI prices, so an OpenAI model is in the chat once management sets its price
-([automations.md](automations.md#asking-a-model)). What OpenAI and Gemini read from their own caches
-is counted at the full price, since their discounts differ by model: the budget may run out before
-the provider's bill says it should, never after. A conversation can change models, and providers,
-part way.
+([automations.md](automations.md#asking-a-model)). What a provider reads from its own cache costs
+less, and is counted at the price's cached figure: a tenth of the input price for Anthropic's models
+and Gemini 3.8 Flash. A model whose price has no cached figure counts those tokens at the full price,
+since the discount differs by model: the budget may run out before the provider's bill says it
+should, never after. A conversation can change models, and providers, part way.
 
 Groups stand for departments. **Management can give a group a model,** and its members chat with
 it by default: Gemini for a documents team, Claude for management. A person picks on the Chat page

@@ -233,8 +233,8 @@ func TestOpenAIConversesWithTools(t *testing.T) {
 		string(got.Blocks[1].Input) != `{"document":"wiki:hr/leave"}` {
 		t.Errorf("reply = %+v", got)
 	}
-	// What was read from the cache is counted at the full price: 1000×1.25
-	// + 50×10 micros.
+	// With no cached figure in the price, what was read from the cache counts
+	// at the full price: 1000×1.25 + 50×10 micros.
 	if got.In != 1000 || got.Out != 50 || got.CostMicros != 1250+500 {
 		t.Errorf("counted in %d out %d cost %d", got.In, got.Out, got.CostMicros)
 	}

@@ -127,7 +127,7 @@ func (s *Service) answer(ctx context.Context, docs *document.Service, owner doma
 		}
 		return ans, StatusFailed
 	}
-	ans.TokensIn, ans.TokensOut, ans.CostMicros = got.In, got.Out, Cost(price, got.In, got.Out)
+	ans.TokensIn, ans.TokensOut, ans.CostMicros = got.In, got.Out, got.cost(model, price)
 	page := unfence(strings.TrimSpace(got.Text))
 	if page == "" {
 		ans.Error = "the model wrote nothing"

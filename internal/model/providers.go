@@ -17,11 +17,20 @@ import (
 	"github.com/Co-DNA/codna/internal/version"
 )
 
-// answer is what a model wrote, and the tokens it took.
+// answer is what a model wrote, and the tokens it took: In counts them all,
+// Cached and Written the part of them read from or written to the
+// provider's cache.
 type answer struct {
-	Text string
-	In   int64
-	Out  int64
+	Text    string
+	In      int64
+	Out     int64
+	Cached  int64
+	Written int64
+}
+
+// cost is what the answer cost at a price, in millionths of a dollar.
+func (a answer) cost(ref string, p Price) int64 {
+	return p.cost(provider(ref), tokens{in: a.In, cached: a.Cached, written: a.Written, out: a.Out})
 }
 
 // askError is why an ask did not come back with a page, in words that never
@@ -91,7 +100,9 @@ func (s *Service) anthropic(ctx context.Context, id, key, frame, material string
 		}
 		return answer{}, &askError{reason: "Anthropic could not be reached", retry: true}
 	}
-	a := answer{In: resp.Usage.InputTokens, Out: resp.Usage.OutputTokens}
+	u := resp.Usage
+	a := answer{In: u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens, Out: u.OutputTokens,
+		Cached: u.CacheReadInputTokens, Written: u.CacheCreationInputTokens}
 	if resp.StopReason == anthropic.StopReasonRefusal {
 		return answer{}, &askError{reason: "the model declined to write it", in: a.In, out: a.Out}
 	}
@@ -174,6 +185,7 @@ func (s *Service) gemini(ctx context.Context, id, key, frame, material string) (
 		} `json:"promptFeedback"`
 		UsageMetadata struct {
 			Prompt   int64 `json:"promptTokenCount"`
+			Cached   int64 `json:"cachedContentTokenCount"`
 			Output   int64 `json:"candidatesTokenCount"`
 			Thoughts int64 `json:"thoughtsTokenCount"`
 		} `json:"usageMetadata"`
@@ -181,8 +193,10 @@ func (s *Service) gemini(ctx context.Context, id, key, frame, material string) (
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return answer{}, &askError{reason: "Gemini's answer could not be read"}
 	}
-	// Thinking is billed as output.
-	a := answer{In: resp.UsageMetadata.Prompt, Out: resp.UsageMetadata.Output + resp.UsageMetadata.Thoughts}
+	// Thinking is billed as output. The prompt's count takes in what Gemini
+	// read from its cache.
+	um := resp.UsageMetadata
+	a := answer{In: um.Prompt, Out: um.Output + um.Thoughts, Cached: um.Cached}
 	if resp.PromptFeedback != nil && resp.PromptFeedback.BlockReason != "" {
 		return answer{}, &askError{reason: "the model declined to write it: " + resp.PromptFeedback.BlockReason, in: a.In, out: a.Out}
 	}
@@ -231,15 +245,13 @@ func (s *Service) openai(ctx context.Context, id, key, frame, material string) (
 			} `json:"message"`
 			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
-		Usage struct {
-			Prompt     int64 `json:"prompt_tokens"`
-			Completion int64 `json:"completion_tokens"`
-		} `json:"usage"`
+		Usage openaiUsage `json:"usage"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return answer{}, &askError{reason: "OpenAI's answer could not be read"}
 	}
-	a := answer{In: resp.Usage.Prompt, Out: resp.Usage.Completion}
+	a := answer{In: resp.Usage.Prompt, Out: resp.Usage.Completion,
+		Cached: resp.Usage.Details.Cached, Written: resp.Usage.Details.Written}
 	if len(resp.Choices) == 0 {
 		return answer{}, &askError{reason: "OpenAI gave no answer", in: a.In, out: a.Out}
 	}
@@ -249,6 +261,17 @@ func (s *Service) openai(ctx context.Context, id, key, frame, material string) (
 	}
 	a.Text = c.Message.Content
 	return a, nil
+}
+
+// openaiUsage is what OpenAI counted for a chat completion: the prompt's
+// count takes in what it read from and wrote to its cache.
+type openaiUsage struct {
+	Prompt     int64 `json:"prompt_tokens"`
+	Completion int64 `json:"completion_tokens"`
+	Details    struct {
+		Cached  int64 `json:"cached_tokens"`
+		Written int64 `json:"cache_write_tokens"`
+	} `json:"prompt_tokens_details"`
 }
 
 // post sends a JSON request and reads its answer, at most 8 MB.
