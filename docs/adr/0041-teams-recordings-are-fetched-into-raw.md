@@ -40,6 +40,14 @@ meetings are fetched, by email. Each one becomes a Microsoft user ID, read once 
 Every few minutes CoDNA follows each person's delta link and lists what is new. Nobody else's
 meetings are read, whatever the app's permission would allow.
 
+**A list Microsoft stops answering starts again** (amended 2026-12-18). Microsoft can come to time
+out (504) on a person's saved delta link, run after run, while a fresh list for the same person
+answers within a minute or two. Until then, that person's new recordings were never listed, and
+only `codna teams status` said so. Now a saved link that Microsoft has forgotten (410) or cannot
+answer (a server error or a timeout) starts the person's list again from the beginning, once a run.
+Their older recordings are listed again but not filed twice. A refusal or throttling (429) is not
+retried this way, and `codna teams status` still shows the trouble when the fresh list fails too.
+
 **A domain on the list** (amended 2026-11-27). An entry can also be `@example.com`. It stands for
 every person with an active CoDNA account at that domain, as of each run. So someone who joins the
 company is covered from their first sign-in, and someone whose account is switched off stops being

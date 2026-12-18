@@ -59,6 +59,9 @@ type fakeGraph struct {
 	// gone makes the next delta link answer 410, as Microsoft does once it
 	// has forgotten one.
 	gone bool
+	// stuck makes every delta link time out, as Microsoft's gateway can for
+	// a saved one while a fresh list for the same person still answers.
+	stuck bool
 	// cut makes a download end early, with Content-Length still the whole.
 	cut       bool
 	tokens    int
@@ -131,6 +134,11 @@ func (f *fakeGraph) serve(w http.ResponseWriter, r *http.Request) {
 				f.gone = false
 				w.WriteHeader(http.StatusGone)
 				_, _ = io.WriteString(w, `{"error":{"code":"syncStateNotFound","message":"The delta token has expired."}}`)
+				return
+			}
+			if f.stuck {
+				w.WriteHeader(http.StatusGatewayTimeout)
+				_, _ = io.WriteString(w, `{"error":{"code":"UnknownError","message":""}}`)
 				return
 			}
 		}
@@ -311,6 +319,40 @@ func TestAForgottenDeltaLinkStartsTheListAgainWithoutRefiling(t *testing.T) {
 	}
 	if mine, _ := h.recs.List(h.ctx, dana, false, 10); len(mine) != 2 {
 		t.Errorf("dana has %d recordings, want 2", len(mine))
+	}
+}
+
+func TestADeltaLinkMicrosoftTimesOutOnStartsTheListAgain(t *testing.T) {
+	h := newHarness(t)
+	dana := h.person("dana@bank.test")
+	h.graph.users["dana@bank.test"] = "ms-dana"
+	h.graph.add("ms-dana", Recording{ID: "rec-1", MeetingID: "mtg-1"}, media(3000, 1))
+	s := h.service("dana@bank.test")
+	h.run(s)
+
+	h.graph.stuck = true
+	h.graph.add("ms-dana", Recording{ID: "rec-2", MeetingID: "mtg-2"}, media(3000, 2))
+	rep := h.run(s)
+	if rep.Listed != 1 || rep.Filed != 1 {
+		t.Fatalf("with the saved link timing out: %+v, want the new recording listed and filed", rep)
+	}
+	if mine, _ := h.recs.List(h.ctx, dana, false, 10); len(mine) != 2 {
+		t.Errorf("dana has %d recordings, want 2", len(mine))
+	}
+	people, err := Organisers(h.ctx, st, []string{"dana@bank.test"})
+	if err != nil || len(people) != 1 {
+		t.Fatalf("organisers: %v %+v", err, people)
+	}
+	if people[0].LastError != "" {
+		t.Errorf("dana's list shows trouble %q after it was started again and answered", people[0].LastError)
+	}
+
+	// Still timing out next run: started again once more, nothing kept twice.
+	if rep := h.run(s); rep.Listed != 0 || rep.Filed != 0 {
+		t.Errorf("the run after: %+v, want nothing new", rep)
+	}
+	if h.graph.deltaAsked["ms-dana"] != 2 {
+		t.Errorf("the saved link was asked %d times, want once a run", h.graph.deltaAsked["ms-dana"])
 	}
 }
 

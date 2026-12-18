@@ -321,16 +321,20 @@ func (s *Service) list(ctx context.Context, t tenant, email string) (int, error)
 		return 0, err
 	}
 	link := FirstRecordings(o.MsUserID)
-	if o.DeltaLink != nil && *o.DeltaLink != "" {
+	saved := o.DeltaLink != nil && *o.DeltaLink != ""
+	if saved {
 		link = *o.DeltaLink
 	}
-	added := 0
+	added, again := 0, false
 	for pages := 0; pages < maxPages; pages++ {
 		p, err := t.graph.Recordings(ctx, link)
-		if err != nil && isGone(err) && link != FirstRecordings(o.MsUserID) {
-			// Microsoft forgot where this list was: start it again. What
-			// was kept already is not kept twice.
-			link = FirstRecordings(o.MsUserID)
+		if err != nil && saved && !again && ctx.Err() == nil && (isGone(err) || cannotAnswer(err)) {
+			// Microsoft forgot where this list was, or can no longer answer
+			// for it (a saved link it times out on, run after run, while a
+			// fresh list answers): start it again, once a run. What was
+			// kept already is not kept twice.
+			s.log.Info("teams list started again", "email", email, "error", trim(err.Error()))
+			link, again = FirstRecordings(o.MsUserID), true
 			continue
 		}
 		if err != nil {

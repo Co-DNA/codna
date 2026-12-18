@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -75,6 +76,18 @@ func isGone(err error) bool {
 	var ge *GraphError
 	return errors.As(err, &ge) && (ge.Status == http.StatusGone ||
 		strings.EqualFold(ge.Code, "syncStateNotFound") || strings.EqualFold(ge.Code, "resyncRequired"))
+}
+
+// cannotAnswer says whether Microsoft failed to answer at all: a server error
+// or a timeout, not a refusal. A saved delta link can come to time out on
+// every ask while a fresh list for the same person answers.
+func cannotAnswer(err error) bool {
+	var ge *GraphError
+	if errors.As(err, &ge) {
+		return ge.Status >= 500
+	}
+	var ne net.Error
+	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &ne) && ne.Timeout()
 }
 
 func (g *Graph) accessToken(ctx context.Context) (string, error) {

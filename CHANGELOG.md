@@ -77,6 +77,9 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 - A link opened while signed out, from a chat message or an email, ends at its page once the person
   has signed in, with a password or through single sign-on; before, every sign-in ended at Home and
   the link had to be opened again. A sign-in that fails keeps the page for the next try.
+- Teams recordings keep coming for a person when Microsoft stops answering for their saved list:
+  a list it times out on starts again from the beginning, as one it has forgotten already did, and
+  nothing is filed twice. Before, that person's new recordings were never fetched (ADR 0041).
 
 ## 0.1.1 - 2026-12-06
 
