@@ -32,6 +32,7 @@ import (
 	"github.com/Co-DNA/codna/internal/speech"
 	"github.com/Co-DNA/codna/internal/status"
 	"github.com/Co-DNA/codna/internal/suggest"
+	"github.com/Co-DNA/codna/internal/teams"
 	"github.com/Co-DNA/codna/internal/usage"
 )
 
@@ -45,7 +46,10 @@ type Server struct {
 	ingest    *ingest.Service
 	imports   *importer.Service
 	// recordings become raw transcripts; nil refuses them.
-	recordings  *recording.Service
+	recordings *recording.Service
+	// teams says how fetching Teams recordings goes (docs/adr/0041); nil
+	// where none are fetched.
+	teams       *teams.Watcher
 	automations *automation.Service
 	runner      *automation.Runner
 	connections *connection.Service
@@ -106,6 +110,7 @@ type Config struct {
 	Ingest      *ingest.Service
 	Imports     *importer.Service
 	Recordings  *recording.Service
+	Teams       *teams.Watcher // how fetching Teams recordings goes; nil where none are
 	Automations *automation.Service
 	Runner      *automation.Runner
 	// Connections are where automations may post (docs/adr/0023).
@@ -192,7 +197,7 @@ func New(cfg Config) *Server {
 	}
 	return &Server{
 		auth: cfg.Auth, documents: cfg.Documents, sharing: cfg.Sharing,
-		notify: cfg.Notify, ingest: cfg.Ingest, imports: cfg.Imports, recordings: cfg.Recordings, automations: cfg.Automations, runner: cfg.Runner, connections: cfg.Connections, models: cfg.Models,
+		notify: cfg.Notify, ingest: cfg.Ingest, imports: cfg.Imports, recordings: cfg.Recordings, teams: cfg.Teams, automations: cfg.Automations, runner: cfg.Runner, connections: cfg.Connections, models: cfg.Models,
 		people: cfg.People, suggest: cfg.Suggest, questions: cfg.Questions, comments: cfg.Comments, checks: cfg.Checks, gaps: cfg.Gaps, files: cfg.Files, dashboards: cfg.Dashboards, chat: cfg.Chat, speech: cfg.Speech, meaning: cfg.Meaning,
 		search: cfg.Search, log: log, secureCookies: cfg.SecureCookies, limits: cfg.Limits,
 		instance: cfg.Instance, status: cfg.Status, exporter: cfg.Exporter,
@@ -317,6 +322,8 @@ func (s *Server) routes() []route {
 		{"POST /api/ingest/upload", content, s.handleUpload},
 		{"POST /api/ingest/text", content, s.handleIngestText},
 		{"GET /api/me/ingestions", content, s.handleListIngestions},
+		// How fetching Teams recordings goes, for Home (docs/adr/0041).
+		{"GET /api/me/teams", content, s.handleTeamsProgress},
 		// Imports: an export archive, read in the background into a folder
 		// of raw pages.
 		{"POST /api/imports", content, s.handleStartImport},

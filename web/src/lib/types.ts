@@ -766,6 +766,29 @@ export interface UploadFailure {
   error: string;
 }
 
+/** How fetching Teams recordings goes, for Home (docs/adr/0041). Where none
+ *  are fetched, only that. */
+export type TeamsProgress =
+  | { fetched: false }
+  | {
+      fetched: true;
+      every_seconds: number;
+      /** When CoDNA last asked Microsoft about anyone's meetings. */
+      last_asked_at: string | null;
+      /** When Microsoft last failed to answer about meetings this person organised. */
+      unanswered_at: string | null;
+      /** This person's recent recordings that are not pages yet. */
+      on_the_way: TeamsOnTheWay[];
+    };
+
+export interface TeamsOnTheWay {
+  title: string;
+  recorded_at: string | null;
+  /** fetching now; waiting for Microsoft to give it, tried again at next_try_at; or failed. */
+  state: 'fetching' | 'waiting' | 'failed';
+  next_try_at?: string;
+}
+
 export interface Ingestion {
   id: string;
   filename: string;

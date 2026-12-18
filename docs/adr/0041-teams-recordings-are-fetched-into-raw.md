@@ -48,6 +48,19 @@ answer (a server error or a timeout) starts the person's list again from the beg
 Their older recordings are listed again but not filed twice. A refusal or throttling (429) is not
 retried this way, and `codna teams status` still shows the trouble when the fresh list fails too.
 
+**People see how it is going** (amended 2026-12-18). Between the end of a meeting and its page there
+is a wait nobody at the company controls: Microsoft lists a recording some minutes after the meeting
+ends, CoDNA asks every few minutes, and a long recording takes a while to fetch. Before, that wait
+looked the same as a fetch that had stopped, and only management could tell them apart. Now, where
+recordings are fetched, Home says that recorded meetings arrive by themselves and when CoDNA last
+asked Microsoft. A person whose meeting Microsoft has listed sees it there until its page is filed:
+being fetched, waiting for Microsoft to give it (and when CoDNA tries again), or given up on, for
+management to try again. A person is told when Microsoft did not answer about the meetings they
+organised the last time it was asked, a timeout or a server error, and that CoDNA asks again; a
+refusal, such as someone with no Teams licence, is management's to see and is not shown. People see
+only their own meetings' recordings: one listed for nobody stays with management
+(`codna teams list`), and agents see none. The route is `GET /api/me/teams`.
+
 **A domain on the list** (amended 2026-11-27). An entry can also be `@example.com`. It stands for
 every person with an active CoDNA account at that domain, as of each run. So someone who joins the
 company is covered from their first sign-in, and someone whose account is switched off stops being

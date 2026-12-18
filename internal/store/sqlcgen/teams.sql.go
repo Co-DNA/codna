@@ -767,6 +767,60 @@ func (q *Queries) TeamsRecordingUnmatched(ctx context.Context, arg TeamsRecordin
 	return err
 }
 
+const teamsRecordingsOnTheWay = `-- name: TeamsRecordingsOnTheWay :many
+SELECT r.graph_id, r.subject, r.recorded_at, r.status, r.attempts, r.next_try_at
+FROM teams_recordings r JOIN teams_organisers o USING (ms_user_id)
+WHERE r.status IN ('waiting', 'failed')
+  AND (r.user_id = $1 OR (r.user_id IS NULL AND lower(o.email) = lower($2::text)))
+  AND coalesce(r.recorded_at, r.created_at) > now() - interval '7 days'
+ORDER BY coalesce(r.recorded_at, r.created_at) DESC
+LIMIT 10
+`
+
+type TeamsRecordingsOnTheWayParams struct {
+	UserID *uuid.UUID
+	Email  string
+}
+
+type TeamsRecordingsOnTheWayRow struct {
+	GraphID    string
+	Subject    *string
+	RecordedAt *time.Time
+	Status     string
+	Attempts   int32
+	NextTryAt  time.Time
+}
+
+// A person's recent Teams recordings that are not filed yet: of meetings
+// they organised, or given to them by management. Home says they are on
+// their way (docs/adr/0041).
+func (q *Queries) TeamsRecordingsOnTheWay(ctx context.Context, arg TeamsRecordingsOnTheWayParams) ([]TeamsRecordingsOnTheWayRow, error) {
+	rows, err := q.db.Query(ctx, teamsRecordingsOnTheWay, arg.UserID, arg.Email)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TeamsRecordingsOnTheWayRow{}
+	for rows.Next() {
+		var i TeamsRecordingsOnTheWayRow
+		if err := rows.Scan(
+			&i.GraphID,
+			&i.Subject,
+			&i.RecordedAt,
+			&i.Status,
+			&i.Attempts,
+			&i.NextTryAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const teamsShareDropped = `-- name: TeamsShareDropped :exec
 UPDATE teams_recordings
 SET share_status = 'none', share_error = NULL, updated_at = now()

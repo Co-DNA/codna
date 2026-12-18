@@ -74,7 +74,7 @@ The last column says who has to do something before a feature works:
 | [Recordings become transcripts](transcription.md) | An uploaded or recorded meeting becomes a transcript that says who spoke. | **Needs a service** |
 | [Named speakers](transcription.md#naming-the-speakers) | Whoever added a recording, or someone its transcript is shared with, says who "Speaker 1" is, on the page or to their AI tool, and every line of theirs in the transcript carries the name. Where the service gives voiceprints, the voice is remembered for the one who named it, and their own later recordings name it by themselves. | **Needs a service** |
 | [Online meetings](meetings.md) | People start or plan a video call from CoDNA. It is recorded one person to a track, transcribed while it goes on, and filed afterwards. | **Needs a service** |
-| [Microsoft Teams recordings](adr/0041-teams-recordings-are-fetched-into-raw.md) | Recordings of Teams meetings are fetched for the people who organised them, and can be [shared with the people invited](adr/0066-a-teams-recording-is-shared-with-the-people-invited.md). | **Management**, with an app in the company's own Microsoft tenant |
+| [Microsoft Teams recordings](adr/0041-teams-recordings-are-fetched-into-raw.md) | Recordings of Teams meetings are fetched for the people who organised them, and can be [shared with the people invited](adr/0066-a-teams-recording-is-shared-with-the-people-invited.md). Home shows a meeting's recording on its way until its page is filed. | **Management**, with an app in the company's own Microsoft tenant |
 
 ## Automations
 

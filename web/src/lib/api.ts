@@ -8,7 +8,7 @@ import type {
   CheckPowers,
   DocCheck,
   Agent, AgentAnswers, AgentAsking, AgentPage, AgentQuestion, AiWeekTool, AiWritten, Backlink, DataSource, DocumentReads, Doc, DocumentStatus, FolderEntry, GraphData, FolderShare, Grant, LinkDecision, Notification, RecentGrant, Revision,
-  Automation, AutomationInput, AutomationRun, ModelChoices, ModelUse, OwnModelKeys, Reach, TryResult, Connection, ConnectionInput, ConnectionsPage, ReceivedRequest, LaterStep, OAuthApp, Group, ImportJob, Ingestion, IngestResult, Instance,
+  Automation, AutomationInput, AutomationRun, ModelChoices, ModelUse, OwnModelKeys, Reach, TryResult, Connection, ConnectionInput, ConnectionsPage, ReceivedRequest, LaterStep, OAuthApp, Group, ImportJob, Ingestion, IngestResult, Instance, TeamsProgress,
   CommentThread, EditSuggestion, LinkCandidate, LinkSuggestion, Member, MeetingInvite, MeetingInviteResult, MeetingPart, PageFile, Person, Recording,
   TranscriptionPolicy, Voice,
   ChatContext, ChatConversation, ChatEvent, ChatMemory, ChatState, ChatSub, KeeperState, ImproveInput, ImproveSetup, Improvement, Question, SearchResult, SharePreview, ShareResult, Space, SpeechInfo, TreeResponse, UploadFailure, User,
@@ -219,6 +219,8 @@ export const api = {
   ingestText: (body: { title: string; content: string; source?: string; format?: string }) =>
     request<IngestResult>('/ingest/text', { method: 'POST', body: json(body) }),
   ingestions: () => request<{ ingestions: Ingestion[] }>('/me/ingestions'),
+  /** How fetching Teams recordings goes, for Home. */
+  teamsProgress: () => request<TeamsProgress>('/me/teams'),
 
   /** Uploads an export archive and queues its import. XMLHttpRequest rather
    *  than fetch, because an archive can be hundreds of megabytes and the

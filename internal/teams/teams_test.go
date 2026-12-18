@@ -62,6 +62,8 @@ type fakeGraph struct {
 	// stuck makes every delta link time out, as Microsoft's gateway can for
 	// a saved one while a fresh list for the same person still answers.
 	stuck bool
+	// down makes every Graph call time out, as when Microsoft answers nobody.
+	down bool
 	// cut makes a download end early, with Content-Length still the whole.
 	cut       bool
 	tokens    int
@@ -111,6 +113,11 @@ func (f *fakeGraph) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "Bearer tok" || f.refuseAll {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = io.WriteString(w, `{"error":{"code":"Forbidden","message":"No application access policy."}}`)
+		return
+	}
+	if f.down {
+		w.WriteHeader(http.StatusGatewayTimeout)
+		_, _ = io.WriteString(w, `{"error":{"code":"UnknownError","message":""}}`)
 		return
 	}
 	p = strings.TrimPrefix(p, "/v1.0")

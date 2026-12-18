@@ -406,6 +406,11 @@ func serve(ctx context.Context, args []string) error {
 	// Entra app is given (docs/adr/0041). The advisory lock lets only one
 	// replica fetch at a time.
 	teamsDone := make(chan struct{})
+	// Home says how fetching goes, wherever it runs.
+	var teamsWatcher *teams.Watcher
+	if cfg.Teams.Enabled() {
+		teamsWatcher = teams.NewWatcher(st, cfg.Teams.Interval)
+	}
 	if cfg.Teams.Enabled() {
 		graph := teams.NewGraph(cfg.Teams.TenantID, cfg.Teams.ClientID, cfg.Teams.ClientSecret)
 		opts := []teams.Option{teams.WithInterval(cfg.Teams.Interval), teams.WithLogger(log),
@@ -604,7 +609,7 @@ func serve(ctx context.Context, args []string) error {
 	apiServer := api.New(api.Config{
 		Auth: authService, Documents: documentService, Sharing: sharingService,
 		Notify: notifyService, Search: searcher, Logger: log,
-		Ingest: ingestService, Imports: importService, Recordings: recordingService, Automations: automationService, Runner: automationRunner, Connections: connectionService,
+		Ingest: ingestService, Imports: importService, Recordings: recordingService, Teams: teamsWatcher, Automations: automationService, Runner: automationRunner, Connections: connectionService,
 		Models:     modelService,
 		People:     peopleService,
 		Suggest:    suggest.New(st, documentService),

@@ -153,6 +153,9 @@ comparison.
   - `POST /api/ingest/upload` takes files, as multipart with a repeatable `file` field.
   - `POST /api/ingest/text` takes content pasted with its source.
   - `GET /api/me/ingestions` lists the caller's ingestions, recordings still arriving included.
+  - `GET /api/me/teams` says, where Teams recordings are fetched, when CoDNA last asked Microsoft
+    and which of the caller's meeting recordings are still on their way
+    ([ADR 0041](adr/0041-teams-recordings-are-fetched-into-raw.md)).
   - `POST /api/imports` starts an import, `GET /api/imports` lists them and
     `GET /api/imports/{id}` shows one.
   - `/api/recordings` takes recordings in pieces; see [Recordings](#recordings).

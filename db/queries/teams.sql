@@ -173,3 +173,15 @@ WHERE graph_id = sqlc.arg(graph_id) AND status = 'filed';
 SELECT ms_user_id, share_status, count(*)::int AS n FROM teams_recordings
 WHERE status = 'filed' AND share_status IN ('due', 'failed')
 GROUP BY ms_user_id, share_status;
+
+-- name: TeamsRecordingsOnTheWay :many
+-- A person's recent Teams recordings that are not filed yet: of meetings
+-- they organised, or given to them by management. Home says they are on
+-- their way (docs/adr/0041).
+SELECT r.graph_id, r.subject, r.recorded_at, r.status, r.attempts, r.next_try_at
+FROM teams_recordings r JOIN teams_organisers o USING (ms_user_id)
+WHERE r.status IN ('waiting', 'failed')
+  AND (r.user_id = sqlc.arg(user_id) OR (r.user_id IS NULL AND lower(o.email) = lower(sqlc.arg(email)::text)))
+  AND coalesce(r.recorded_at, r.created_at) > now() - interval '7 days'
+ORDER BY coalesce(r.recorded_at, r.created_at) DESC
+LIMIT 10;

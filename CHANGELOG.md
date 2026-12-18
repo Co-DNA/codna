@@ -12,6 +12,9 @@ behind a change is in its record in [docs/adr/](docs/adr/), not here.
 
 ### Added
 
+- Where Teams recordings are fetched, Home says that recorded meetings arrive by themselves and when
+  CoDNA last asked Microsoft. Someone whose meeting was recorded sees it there until its page is
+  filed, and is told when Microsoft has not been answering about their meetings (ADR 0041).
 - In the desktop app, a chat conversation can work in a folder on the person's computer: the app
   runs the file and command steps the model asks for and sends back what they answered, and a
   change or a command waits for the person's yes (ADR 0071).

@@ -8,6 +8,7 @@
   import ListChecks from '@lucide/svelte/icons/list-checks';
   import PenLine from '@lucide/svelte/icons/pen-line';
   import Search from '@lucide/svelte/icons/search';
+  import Video from '@lucide/svelte/icons/video';
   import X from '@lucide/svelte/icons/x';
   import ChatComposer from '$lib/ChatComposer.svelte';
   import DocList from '$lib/DocList.svelte';
@@ -24,7 +25,7 @@
   import { session } from '$lib/session.svelte';
   import { crumbsOf } from '$lib/spaces';
   import { relativeTime } from '$lib/time';
-  import type { Doc, RecentGrant } from '$lib/types';
+  import type { Doc, RecentGrant, TeamsOnTheWay, TeamsProgress } from '$lib/types';
   import { viewAs } from '$lib/viewAs.svelte';
 
   // Home answers "what is new for me, and where was I?": what needs an answer,
@@ -121,6 +122,42 @@
   // (lib/live.ts): the lists are fetched again in place, with no loading
   // state, so nothing jumps; one that fails leaves them as they were.
   $effect(() => live.subscribe(() => void lists(me).catch(() => {})));
+
+  /* --- Teams meetings --------------------------------------------------- */
+
+  // Where Teams recordings are fetched (docs/adr/0041), a line says they come
+  // by themselves and when CoDNA last asked Microsoft, so that the wait after
+  // a meeting does not look like nothing happening. Someone who organised a
+  // meeting also sees its recording on the way, and is told when Microsoft
+  // has not been answering about their meetings. Asked again every minute
+  // while Home is open; not for an agent's view, which organises nothing.
+  let teams = $state<TeamsProgress | null>(null);
+  $effect(() => {
+    if (viewAs.agent) return;
+    const ask = () => api.teamsProgress().then((p) => (teams = p)).catch(() => {});
+    void ask();
+    const t = setInterval(ask, 60_000);
+    return () => clearInterval(t);
+  });
+  /** "every 5 minutes", "every hour", "every 2 hours". */
+  function every(seconds: number): string {
+    const m = Math.max(1, Math.round(seconds / 60));
+    if (m < 60) return m === 1 ? 'every minute' : `every ${m} minutes`;
+    const h = Math.round(m / 60);
+    return h === 1 ? 'every hour' : `every ${h} hours`;
+  }
+  function onTheWay(r: TeamsOnTheWay): string {
+    switch (r.state) {
+      case 'failed':
+        return 'Could not be fetched from Teams. Your CoDNA admin can try it again.';
+      case 'waiting':
+        return r.next_try_at
+          ? `Microsoft has not given it yet: CoDNA tries again ${relativeTime(r.next_try_at)}.`
+          : 'Microsoft has not given it yet: CoDNA tries again soon.';
+      default:
+        return 'On its way: CoDNA is fetching it from Teams.';
+    }
+  }
 
   /* --- Get started ------------------------------------------------------- */
 
@@ -256,6 +293,34 @@
     <p class="notice notice-error" role="alert">{error}</p>
   {/if}
 
+  {#if teams?.fetched && !viewAs.agent}
+    <section class="teams" aria-label="Teams meetings">
+      <p class="teams-line muted small">
+        <Video />
+        <span>
+          Recorded Teams meetings arrive here by themselves, usually within half an hour after they end.
+          {#if teams.last_asked_at}CoDNA last asked Microsoft {relativeTime(teams.last_asked_at)}.{:else}CoDNA has not asked Microsoft yet.{/if}
+        </span>
+      </p>
+      {#if teams.unanswered_at}
+        <p class="notice notice-warn small">
+          Microsoft did not answer when CoDNA last asked about meetings you organised, {relativeTime(teams.unanswered_at)}.
+          It asks again {every(teams.every_seconds)}, and nothing is lost meanwhile.
+        </p>
+      {/if}
+      {#if teams.on_the_way.length > 0}
+        <ul class="plain on-the-way">
+          {#each teams.on_the_way as r, i (i)}
+            <li>
+              <span>{r.title}</span>
+              <span class="muted small">{onTheWay(r)}</span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+  {/if}
+
   {#if shared.length > 0}
     <!-- Surfaced first, and only when non-empty: newly shared material is
          usually what someone is about to look for, and they may not know it
@@ -325,6 +390,14 @@
   section > p { margin: calc(-1 * var(--space-2)) 0 var(--space-3); }
   .plain { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
   .plain li { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; }
+
+  /* Teams meetings: one quiet line, then whatever is on its way. */
+  .teams { display: flex; flex-direction: column; gap: var(--space-3); }
+  .teams-line { display: flex; align-items: baseline; gap: var(--space-2); margin: 0; }
+  .teams-line :global(svg.lucide) { flex: none; width: 1rem; height: 1rem; align-self: flex-start; margin-top: 0.2em; }
+  .teams .notice { margin: 0; }
+  /* The title, and under it how it is going: the same shape for every row. */
+  .on-the-way li { flex-direction: column; align-items: flex-start; gap: 0; }
 
   .get-started { padding: var(--space-5); }
   .get-started header { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-3); }
